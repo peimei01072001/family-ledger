@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>我們這一家記帳本</title>
 <meta name="theme-color" content="#6E7BFF">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="我們這一家記帳本">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
-  html, body { margin: 0; height: 100%; background: #F4F6FB; overflow: hidden; }
+  html, body { margin: 0; height: 100%; width: 100%; background: #F4F6FB; overflow: hidden; overscroll-behavior: none; }
   body { height: 100dvh; padding-top: env(safe-area-inset-top); box-sizing: border-box; }
   #app { border: 0; width: 100%; height: 100%; display: block; }
   #splash { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
@@ -50,6 +50,20 @@
   window.addEventListener('offline', function () { showProblem('網路中斷了，連上網路後再按「重新整理」。'); });
   setTimeout(function () { if (splash.style.display !== 'none' && navigator.onLine) hideSplash(); }, 15000);
   if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
+
+  // 記住登入：只回應記帳網頁本身（Google Apps Script 的網域）
+  window.addEventListener('message', function (e) {
+    var host = '';
+    try { host = new URL(e.origin).hostname; } catch (err) { return; }
+    if (!/\.googleusercontent\.com$/.test(host)) return;
+    var d = e.data;
+    if (!d || typeof d !== 'object' || !d.jz) return;
+    try {
+      if (d.jz === 'get') e.source.postMessage({ jz: 'token', token: localStorage.getItem('jz_token') || '' }, e.origin);
+      else if (d.jz === 'set' && typeof d.token === 'string' && /^[0-9a-f-]{36}$/i.test(d.token)) localStorage.setItem('jz_token', d.token);
+      else if (d.jz === 'clear') localStorage.removeItem('jz_token');
+    } catch (err) {}
+  });
 </script>
 </body>
 </html>

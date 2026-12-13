@@ -1,5 +1,5 @@
 // 我們這一家記帳本：App 外殼的離線快取（只快取外殼本身，不碰任何記帳資料）
-const CACHE = 'ledger-shell-v1';
+const CACHE = 'ledger-shell-v2';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
