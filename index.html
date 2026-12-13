@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>我們這一家記帳本</title>
+<meta name="theme-color" content="#6E7BFF">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="我們這一家記帳本">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+  html, body { margin: 0; height: 100%; background: #F4F6FB; overflow: hidden; }
+  body { height: 100dvh; padding-top: env(safe-area-inset-top); box-sizing: border-box; }
+  #app { border: 0; width: 100%; height: 100%; display: block; }
+  #splash { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: #F4F6FB; transition: opacity .35s; font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+  #splash img { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 10px 30px rgba(91,108,255,.3); }
+  #splash .name { font-size: 22px; font-weight: 800; color: #1E2433; }
+  #splash .msg { font-size: 16px; color: #6B7280; text-align: center; padding: 0 24px; line-height: 1.6; }
+  .spin { width: 36px; height: 36px; border-radius: 50%; border: 4px solid #DDE1FF; border-top-color: #5B6CFF; animation: sp .8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  #retry { display: none; height: 48px; padding: 0 28px; border: 0; border-radius: 14px; background: #5B6CFF; color: #fff; font-size: 17px; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="splash">
+  <img src="icon-192.png" alt="">
+  <div class="name">我們這一家記帳本</div>
+  <div class="spin" id="spin"></div>
+  <div class="msg" id="msg">載入中…</div>
+  <button id="retry" onclick="location.reload()">重新整理</button>
+</div>
+<iframe id="app" title="我們這一家記帳本" allow="camera; clipboard-write; fullscreen"
+  src="https://script.google.com/macros/s/AKfycbwknFpUo8vIGyo_H6TKmGjwFwda1ezvW4SSQs8MsmMl2UFSSPR84lLECPGl8rjxISzcoQ/exec"></iframe>
+<script>
+  var splash = document.getElementById('splash');
+  function hideSplash() { splash.style.opacity = 0; setTimeout(function () { splash.style.display = 'none'; }, 400); }
+  function showProblem(text) {
+    document.getElementById('spin').style.display = 'none';
+    document.getElementById('msg').textContent = text;
+    document.getElementById('retry').style.display = 'block';
+    splash.style.display = 'flex'; splash.style.opacity = 1;
+  }
+  document.getElementById('app').addEventListener('load', hideSplash);
+  if (!navigator.onLine) showProblem('目前沒有網路，連上網路後再按「重新整理」。');
+  window.addEventListener('offline', function () { showProblem('網路中斷了，連上網路後再按「重新整理」。'); });
+  setTimeout(function () { if (splash.style.display !== 'none' && navigator.onLine) hideSplash(); }, 15000);
+  if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
+</script>
+</body>
+</html>
