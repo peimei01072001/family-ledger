@@ -300,6 +300,20 @@ table.split{width:100%;border-collapse:collapse;font-size:15px;white-space:nowra
 table.split th,table.split td{padding:7px 4px;text-align:right;border-bottom:1px solid var(--line)}
 table.split th{color:var(--sub);font-weight:700;border-bottom:2px solid var(--line)}
 table.split .l{text-align:left}table.split .sub{color:var(--sub)}table.split .b{font-weight:800}
+
+/* ---------- 小螢幕／App 內建瀏覽器：密碼鍵盤一定看得到 ---------- */
+#login{min-height:100vh;min-height:100dvh}
+#login.pinmode{padding:calc(14px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom))}
+#login.pinmode .logo{width:52px;height:52px;border-radius:16px;font-size:28px;margin-bottom:6px}
+#login.pinmode h1{font-size:20px}
+#login.pinmode .hint{display:none}
+#login.pinmode .avatar{width:52px;height:52px;font-size:24px}
+#login.pinmode .pin-title{font-size:19px;margin:8px 0 2px}
+#login.pinmode .dots{margin:clamp(8px,2.2dvh,22px) 0 clamp(10px,2.6dvh,26px)}
+.keypad{gap:clamp(8px,1.6dvh,14px)}
+.key{height:clamp(46px,8.6dvh,66px)}
+@media (max-height:600px){ #login.pinmode .logo,#login.pinmode h1{display:none} }
+@media (max-height:640px){ #login{padding-top:calc(18px + env(safe-area-inset-top))} #login .logo{width:60px;height:60px;font-size:32px;border-radius:18px;margin-bottom:8px} #login h1{font-size:22px} #login .hint{margin-bottom:14px} .member{padding:14px 10px;gap:6px} }
 </style>
 </head>
 <body>
@@ -489,6 +503,7 @@ async function start(){
 }
 
 async function showLogin(){
+  document.querySelectorAll('.sheet, .mask').forEach(x => x.remove()); document.body.style.overflow = ''; $('#login').classList.remove('pinmode');
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
   $('#pinArea').classList.add('hidden'); $('#loginMembers').classList.remove('hidden');
   $('#loginHint').textContent = '請點選你是誰';
@@ -515,7 +530,7 @@ async function showLogin(){
 function pickMember(name, hasPin){
   PIN = { name, mode: hasPin ? 'login' : 'set1', first:'', digits:'' };
   document.documentElement.style.setProperty('--me', userColor(name));
-  $('#loginMembers').classList.add('hidden'); $('#pinArea').classList.remove('hidden');
+  $('#loginMembers').classList.add('hidden'); $('#pinArea').classList.remove('hidden'); $('#login').classList.add('pinmode'); window.scrollTo(0,0);
   $('#loginHint').textContent = '';
   renderPin();
 }
