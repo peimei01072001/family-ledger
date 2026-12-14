@@ -401,6 +401,7 @@ table.split .l{text-align:left}table.split .sub{color:var(--sub)}table.split .b{
  * ========================================================= */
 const LIBS = {
   jsqr:  'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js',
+  zbar:  'https://cdn.jsdelivr.net/npm/@undecaf/zbar-wasm@0.11.0/dist/inlined/index.js',
   chart: 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js',
   xlsx:  'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
 };
@@ -1138,9 +1139,9 @@ function openForm(rec){
       }
       readForm();
       Object.assign(F, { type:'支出', invoice: inv.invoice, date: inv.date || F.date, amount: inv.amount ? String(inv.amount) : F.amount, source:'QR掃描',
-        items: inv.items.map(i => `${i.name}${i.qty ? ' x' + i.qty : ''}${i.price ? ' $' + i.price : ''}`).join('、') });
+        items: inv.items.map(i => `${i.name}${i.qty && i.qty !== '1' ? ' x' + i.qty : ''}${i.price ? ' $' + i.price : ''}`).join('、') });
       seller = inv.seller;
-      if (F.items && !F.note) F.note = F.items.slice(0, 200);   // 品項記在備註
+      if (inv.items.length && !F.note) F.note = inv.items.map(i => i.name + (i.qty && Number(i.qty) > 1 ? ' x' + i.qty : '')).join('、').slice(0, 200);   // 備註只寫商品名稱
       const g = guessCat(F.items); if (g && !F.cat) F.cat = g;
       notice = `<div class="notice ok">✅ 已讀到發票 ${esc(inv.invoice)}，請確認金額、分類後按「儲存」${inv.items.length ? '' : '<br>（沒讀到品項，請補填店家）'}</div>`;
       render();
@@ -1150,17 +1151,29 @@ function openForm(rec){
   async function onOcrFile(file){
     try {
       loading(true, '照片處理中…');
+      // 照片裡有發票 QR code 的話，先在手機上讀（品項、金額最準）
+      let inv = null;
+      try { inv = parseInvoiceQR(await scanQr(file)); } catch(e){}
       const b64 = await compressImage(file, 1600, 0.85);
-      const r = await call('ocr', { data: b64, mime: 'image/jpeg' }, '辨識文字中，約 5～15 秒…');
+      let r;
+      try { r = await call('ocr', { data: b64, mime: 'image/jpeg' }, '辨識文字中，約 5～15 秒…'); }
+      catch(e){ if (!inv) throw e; r = {}; }   // 文字辨識失敗，但 QR 讀到了，就先用 QR 的資料
       readForm();
       const g = r.guess || {};
+      if (inv){
+        if (inv.amount) g.amount = inv.amount;
+        if (inv.date) g.date = inv.date;
+        g.invoice = inv.invoice;
+        g.items = inv.items.map(i => i.name + (i.qty && Number(i.qty) > 1 ? ' x' + i.qty : ''));
+        seller = inv.seller;
+      }
       const found = [];
       if (g.amount){ F.amount = String(g.amount); found.push('金額'); }
       if (g.date){ F.date = g.date; found.push('日期'); }
       if (g.invoice){ F.invoice = g.invoice; found.push('發票號碼'); }
       if (g.store && !F.store){ F.store = g.store; found.push('店家'); }
       if (g.items && g.items.length){ F.items = g.items.join('、').slice(0, 500); if (!F.note) F.note = F.items.slice(0, 200); found.push('品項（已寫在備註）'); }
-      const tm = String(r.text || '').match(/(?:^|[^\d])([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?!\d)/);
+      const tm = String(r.text || '').match(/(?:^|[^\d])([01]?\d|2[0-3])[:;：]([0-5]\d)(?:[:;：][0-5]\d)?(?!\d)/);
       if (tm){ F.time = pad2(Number(tm[1])) + ':' + tm[2]; found.push('時間'); }
       F.source = '拍照辨識';
       const gc = guessCat((g.store || '') + ' ' + (r.text || '')); if (gc && !F.cat && F.type === '支出') F.cat = gc;
@@ -1268,24 +1281,60 @@ function blobImage(file){
     img.src = url;
   });
 }
+// 先用 ZBar（辨識力強、一次找出左右兩個 QR），讀不到再用 jsQR 分塊慢慢找
+let ZBAR_SCANNER = null;
+async function zbarScanner(){
+  if (ZBAR_SCANNER) return ZBAR_SCANNER;
+  await loadScript(LIBS.zbar);
+  const z = window.zbarWasm;
+  const sc = await z.getDefaultScanner();
+  sc.setConfig(z.ZBarSymbolType.ZBAR_QRCODE, z.ZBarConfigType.ZBAR_CFG_BINARY, 1);   // 給原始位元組，自己判斷 Big5 / UTF-8
+  return (ZBAR_SCANNER = sc);
+}
 async function scanQr(file){
-  await loadScript(LIBS.jsqr);
   const img = await fileToImage(file);
   const found = new Map();
-  const regions = [[0,0,1,1],[0,0,.58,1],[.42,0,1,1],[0,0,1,.58],[0,.42,1,1]];
-  for (const maxSide of [1400, 900, 2000]){
-    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-    const W = Math.round(img.width * scale), H = Math.round(img.height * scale);
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const ctx = cv.getContext('2d', { willReadFrequently:true }); ctx.drawImage(img, 0, 0, W, H);
-    for (const [x0, y0, x1, y1] of regions){
-      const x = Math.round(x0 * W), y = Math.round(y0 * H), w = Math.round((x1 - x0) * W), h = Math.round((y1 - y0) * H);
-      const d = ctx.getImageData(x, y, w, h);
-      const code = jsQR(d.data, w, h, { inversionAttempts:'attemptBoth' });
-      if (code && code.data && !found.has(code.data)) found.set(code.data, code);
+  const done = () => { const v = [...found.values()]; return v.some(c => /^[A-Z]{2}\d{15}/.test(c.data)) && v.some(c => c.data.startsWith('**')); };
+  const IW = img.width, IH = img.height;
+  const grab = (fx, fy, fw, fh, maxSide) => {
+    const sx = Math.round(fx * IW), sy = Math.round(fy * IH), sw = Math.round(fw * IW), sh = Math.round(fh * IH);
+    const k = Math.min(1, maxSide / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d', { willReadFrequently:true }); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h);
+  };
+  try {
+    const sc = await zbarScanner();
+    for (const maxSide of [1600, 2400, 1000]){
+      const syms = await window.zbarWasm.scanImageData(grab(0, 0, 1, 1, maxSide), sc);
+      syms.forEach(sy => {
+        const bytes = Uint8Array.from(sy.data, b => b & 255);
+        const data = new TextDecoder('utf-8').decode(bytes);
+        if (data && !found.has(data)) found.set(data, { data, binaryData: Array.from(bytes) });
+      });
+      if (done()) return [...found.values()];
     }
-    const vals = [...found.values()];
-    if (vals.some(c => /^[A-Z]{2}\d{15}/.test(c.data)) && vals.some(c => c.data.startsWith('**'))) break;
+  } catch(e){ console.warn('ZBar 無法使用，改用 jsQR', e); }
+  await loadScript(LIBS.jsqr);
+  const tryCrop = (fx, fy, fw, fh, maxSide) => {
+    const d = grab(fx, fy, fw, fh, maxSide);
+    const code = jsQR(d.data, d.width, d.height, { inversionAttempts:'attemptBoth' });
+    if (code && code.data && !found.has(code.data)) found.set(code.data, code);
+  };
+  const regions = [[0,0,1,1],[0,0,.58,1],[.42,0,1,1],[0,0,1,.58],[0,.42,1,1]];
+  for (const maxSide of [1400, 900]){
+    for (const [x0, y0, x1, y1] of regions) tryCrop(x0, y0, x1 - x0, y1 - y0, maxSide);
+    if (done()) return [...found.values()];
+  }
+  // 還沒找齊：把照片切成重疊的小塊，用高解析度一塊一塊找
+  for (const g of [3, 4]){
+    const step = 1 / (g + 1);
+    for (let i = 0; i < g; i++) for (let j = 0; j < g; j++){
+      tryCrop(i * step, j * step, 2 * step, 2 * step, 1200);
+      if (done()) return [...found.values()];
+    }
+    await new Promise(r => setTimeout(r, 0));
   }
   return [...found.values()];
 }
@@ -1324,9 +1373,13 @@ function parseInvoiceQR(codes){
   }
   const items = [];
   for (let i = 0; i + 2 < parts.length; i += 3){
-    const name = (parts[i] || '').trim();
-    if (name) items.push({ name: name.slice(0, 30), qty: (parts[i+1] || '').trim(), price: (parts[i+2] || '').trim() });
+    const name = (parts[i] || '').trim().replace(/\s+/g, ' '), qty = (parts[i+1] || '').trim(), price = (parts[i+2] || '').trim();
+    if (!name) continue;
+    // 數量 0、金額 0 的是前一個品項的備註（例如「無糖 / 去冰」），接在前一項後面
+    if (items.length && Number(qty) === 0 && Number(price) === 0){ items[items.length - 1].name += '（' + name.replace(/\s*\/\s*/g, '/') + '）'; continue; }
+    items.push({ name: name.slice(0, 30), qty, price });
   }
+  items.forEach(i => { i.name = i.name.slice(0, 40); });
   return { invoice, date, amount: isFinite(total) && total > 0 ? total : '', seller: /^\d{8}$/.test(seller) ? seller : '', items: items.slice(0, 20) };
 }
 async function compressImage(file, maxSide, q){
