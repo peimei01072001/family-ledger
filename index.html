@@ -324,6 +324,17 @@ table.split .l{text-align:left}table.split .sub{color:var(--sub)}table.split .b{
 .fold-body{padding:0 2px}
 .fold.fam{background:linear-gradient(135deg,#F59E0B,#F97316);color:#fff}.fold.bank{background:linear-gradient(135deg,#0E9F6E,#0F766E);color:#fff}
 .fold.fam .ft small,.fold.bank .ft small{color:rgba(255,255,255,.9)}.fold.fam .chev,.fold.bank .chev{color:#fff}
+.qrlive{position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column}
+.qrlive video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.qrframe{position:absolute;left:8%;right:8%;top:30%;height:30%;pointer-events:none}
+.qrframe i{position:absolute;width:34px;height:34px;border:4px solid #4ade80}
+.qrframe i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0;border-radius:10px 0 0 0}
+.qrframe i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0;border-radius:0 10px 0 0}
+.qrframe i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0;border-radius:0 0 0 10px}
+.qrframe i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0;border-radius:0 0 10px 0}
+.qrtip{position:absolute;left:12px;right:12px;top:calc(14px + env(safe-area-inset-top));text-align:center;color:#fff;font-size:17px;font-weight:700;background:rgba(0,0,0,.55);padding:10px 12px;border-radius:12px}
+.qrbar{position:absolute;left:12px;right:12px;bottom:calc(18px + env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.qrbar .btn{width:auto;flex:1;min-width:96px}
 </style>
 </head>
 <body>
@@ -1113,7 +1124,7 @@ function openForm(rec){
     const ob = root.querySelector('#bOwner'); if (ob && S.me.adult) ob.onclick = pickOwner;
     root.querySelector('#bMore').onclick = () => { readForm(); showMore = !showMore; render(); };
     if (!isEdit){
-      root.querySelector('#bQr').onclick = () => pickFile('#qrFile', onQrFile);
+      root.querySelector('#bQr').onclick = onQrLive;
       root.querySelector('#bOcr').onclick = () => pickFile('#ocrFile', onOcrFile);
       root.querySelector('#bMan').onclick = () => { notice = ''; render(); root.querySelector('#fAmount').focus(); };
     } else {
@@ -1131,8 +1142,19 @@ function openForm(rec){
     loading(true, '讀取發票 QR code…');
     try {
       const codes = await scanQr(file);
-      const inv = parseInvoiceQR(codes);
       loading(false);
+      applyQr(codes);
+    } catch(e){ loading(false); toast(String(e)); }
+  }
+  // 掃發票：先開相機即時掃描（像財政部兌獎 App），相機不能用才改成拍照
+  async function onQrLive(){
+    const r = await liveScanInvoice();
+    if (r === 'photo') return pickFile('#qrFile', onQrFile);
+    if (r && r.length) applyQr(r);
+  }
+  function applyQr(codes){
+    {
+      const inv = parseInvoiceQR(codes);
       if (!inv){
         notice = `<div class="notice bad">⚠️ 找不到發票 QR code。請把發票放平、光線充足，讓左右兩個 QR code 都清楚入鏡再拍一次；或改用「拍照辨識」、「手動輸入」。</div>`;
         return render();
@@ -1145,7 +1167,7 @@ function openForm(rec){
       const g = guessCat(F.items); if (g && !F.cat) F.cat = g;
       notice = `<div class="notice ok">✅ 已讀到發票 ${esc(inv.invoice)}，請確認金額、分類後按「儲存」${inv.items.length ? '' : '<br>（沒讀到品項，請補填店家）'}</div>`;
       render();
-    } catch(e){ loading(false); toast(String(e)); }
+    }
   }
 
   async function onOcrFile(file){
@@ -1279,6 +1301,82 @@ function blobImage(file){
     img.onload = () => { URL.revokeObjectURL(url); res(img); };
     img.onerror = () => rej('照片讀取失敗，請再試一次');
     img.src = url;
+  });
+}
+/* ---------- 即時相機掃描發票（左右兩個 QR 都讀到就自動關閉） ---------- */
+function liveScanInvoice(){
+  return new Promise(async (resolve) => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return resolve('photo');
+    const ov = document.createElement('div');
+    ov.className = 'qrlive';
+    ov.innerHTML = `<video playsinline muted autoplay></video>
+      <div class="qrframe"><i></i><i></i><i></i><i></i></div>
+      <div class="qrtip" id="qlTip">對準發票下方的兩個 QR code</div>
+      <div class="qrbar">
+        <button class="btn sec small" data-photo>${icon('camera')} 改用拍照</button>
+        <button class="btn sec small hidden" data-torch>🔦 補光</button>
+        <button class="btn sec small" data-x>取消</button>
+      </div>`;
+    document.body.appendChild(ov);
+    const video = ov.querySelector('video'), tip = ov.querySelector('#qlTip');
+    let stream = null, alive = true, firstLeft = 0, torch = false;
+    const found = new Map();
+    const finish = (val) => {
+      if (!alive) return; alive = false;
+      try { stream && stream.getTracks().forEach(t => t.stop()); } catch(e){}
+      ov.remove(); resolve(val);
+    };
+    ov.querySelector('[data-x]').onclick = () => finish(null);
+    ov.querySelector('[data-photo]').onclick = () => finish('photo');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ ideal:'environment' }, width:{ ideal:1920 }, height:{ ideal:1080 } } });
+    } catch(e){ finish('photo'); toast('相機無法開啟，改用拍照'); return; }
+    if (!alive){ stream.getTracks().forEach(t => t.stop()); return; }
+    video.srcObject = stream;
+    try { await video.play(); } catch(e){}
+    const track = stream.getVideoTracks()[0];
+    try {   // 連續對焦；支援的手機顯示「補光」
+      const cap = track.getCapabilities ? track.getCapabilities() : {};
+      if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) track.applyConstraints({ advanced:[{ focusMode:'continuous' }] }).catch(() => {});
+      if (cap.torch){ const tb = ov.querySelector('[data-torch]'); tb.classList.remove('hidden'); tb.onclick = () => { torch = !torch; track.applyConstraints({ advanced:[{ torch }] }).catch(() => {}); }; }
+    } catch(e){}
+    let sc = null;
+    try { sc = await zbarScanner(); } catch(e){ try { await loadScript(LIBS.jsqr); } catch(x){} }
+    const cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently:true });
+    const hasLeft = () => [...found.values()].some(c => /^[A-Z]{2}\d{15}/.test(c.data));
+    const hasRight = () => [...found.values()].some(c => c.data.startsWith('**'));
+    const add = (data, bytes) => { if (data && !found.has(data)) found.set(data, { data, binaryData: bytes }); };
+    let flip = 0;
+    const tick = async () => {
+      if (!alive) return;
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (vw && vh){
+        // 輪流掃：整個畫面、中間放大的區塊（QR 拍得小時比較容易讀到）
+        const crop = [1, 0.6, 1, 0.45][flip++ % 4];
+        const sw = Math.round(vw * crop), sh = Math.round(vh * crop), sx = Math.round((vw - sw) / 2), sy = Math.round((vh - sh) / 2);
+        const k = crop < 1 ? 1400 / Math.max(sw, sh) : Math.min(1, 1600 / Math.max(sw, sh));   // 中間區塊放大，小 QR 也讀得到
+        cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+        const img = ctx.getImageData(0, 0, cv.width, cv.height);
+        try {
+          if (sc){
+            (await window.zbarWasm.scanImageData(img, sc)).forEach(sy => {
+              const bytes = Uint8Array.from(sy.data, b => b & 255);
+              add(new TextDecoder('utf-8').decode(bytes), Array.from(bytes));
+            });
+          } else if (window.jsQR){
+            const c = jsQR(img.data, img.width, img.height, { inversionAttempts:'dontInvert' });
+            if (c) found.has(c.data) || found.set(c.data, c);
+          }
+        } catch(e){}
+        if (hasLeft() && !firstLeft){ firstLeft = Date.now(); tip.textContent = '✅ 讀到左邊 QR，請讓右邊的 QR 也入鏡'; }
+        if (hasLeft() && hasRight()){ try { navigator.vibrate && navigator.vibrate(80); } catch(e){} return finish([...found.values()]); }
+        if (firstLeft && Date.now() - firstLeft > 4000) return finish([...found.values()]);   // 右邊一直讀不到：先用左邊的（品項可能不完整）
+        if (!firstLeft && hasRight()) tip.textContent = '讀到右邊 QR，請讓左邊的 QR 也入鏡';
+      }
+      setTimeout(tick, 60);
+    };
+    tick();
   });
 }
 // 先用 ZBar（辨識力強、一次找出左右兩個 QR），讀不到再用 jsQR 分塊慢慢找
