@@ -322,6 +322,8 @@ table.split .l{text-align:left}table.split .sub{color:var(--sub)}table.split .b{
 .fold .ft{flex:1;min-width:0}.fold .ft small{display:block;font-size:14px;font-weight:600;color:var(--sub);margin-top:2px}
 .fold .chev{color:var(--primary);font-size:15px}.fold.open{background:var(--primary-soft)}
 .fold-body{padding:0 2px}
+.fold.fam{background:linear-gradient(135deg,#F59E0B,#F97316);color:#fff}.fold.bank{background:linear-gradient(135deg,#0E9F6E,#0F766E);color:#fff}
+.fold.fam .ft small,.fold.bank .ft small{color:rgba(255,255,255,.9)}.fold.fam .chev,.fold.bank .chev{color:#fff}
 </style>
 </head>
 <body>
@@ -470,9 +472,11 @@ function call(action, p, loadText){
 }
 
 function loadScript(src){
-  return new Promise((res, rej) => {
-    if (document.querySelector(`script[src="${src}"]`)) return res();
-    const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej('元件載入失敗，請檢查網路'); document.head.appendChild(s);
+  const SCRIPT_P = window.__scriptP || (window.__scriptP = {});
+  if (SCRIPT_P[src]) return SCRIPT_P[src];
+  return SCRIPT_P[src] = new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = src; s.onload = res;
+    s.onerror = () => { delete SCRIPT_P[src]; s.remove(); rej('元件載入失敗，請檢查網路'); }; document.head.appendChild(s);
   });
 }
 
@@ -597,7 +601,7 @@ function applyBoot(b){
   }
   Object.assign(S, { me: b.me, users: b.users, cats: b.cats, pending: b.pending || [], budgets: b.budgets || [], bank: b.bank || null, today: localToday() });
   if (!S.month) S.month = S.today.slice(0, 7);
-  if (b.month) S.cache[(b.today || S.today).slice(0, 7)] = b.month;
+  if (b.month){ S.cache[(b.today || S.today).slice(0, 7)] = b.month; saveCache(); }
   document.documentElement.style.setProperty('--me', b.me.color);
   $('#meAvatar').style.background = 'rgba(255,255,255,.25)';
   $('#meAvatar').textContent = b.me.name[0];
@@ -608,20 +612,25 @@ function applyBoot(b){
 
 async function afterLogin(boot){
   let snap = null; try { snap = JSON.parse(store.get('snap') || 'null'); } catch(e){}
-  S.cache = {}; S.month = '';
+  S.cache = {}; S.month = ''; S.split = null;
   if (boot || !snap || !snap.me){
     // 第一次在這支手機登入：要等一次伺服器
     const b = boot || await call('bootstrap', {}, '載入帳本…');
     applyBoot(b); enterApp(); go('home');
     if (S.pending.length) showPending();
+    prefetch();
     return;
   }
-  // 已經登入過：馬上打開「記一筆」，帳本資料在背景更新
+  // 已經登入過：馬上打開「記一筆」，先用手機上記住的資料顯示，帳本資料在背景更新
+  loadCache(snap.me.name);
   applyBoot(snap); enterApp();
-  $('#view').innerHTML = '<div class="empty"><div class="spin" style="margin:0 auto"></div></div>';
+  if (S.cache[S.today.slice(0, 7)]) go('home');
+  else $('#view').innerHTML = '<div class="empty"><div class="spin" style="margin:0 auto"></div></div>';
   try {
     const b = await call('bootstrap');
-    applyBoot(b); go(S.tab || 'home');
+    applyBoot(b);
+    if (['home', 'list', 'stats'].includes(S.tab)) softRender();
+    prefetch();
     if (S.pending.length && !document.querySelector('.mask')) showPending();
   } catch(e){ if (S.token) $('#view').innerHTML = `<div class="empty"><div class="e">📶</div>${esc(e)}<br><br><button class="btn small" onclick="refresh()">再試一次</button></div>`; }
 }
@@ -637,14 +646,16 @@ function enterApp(){
 
 /* 存好/刪掉後直接改手機上的資料，不用重新下載整個月 */
 const recKey = r => r.date + ' ' + (r.time || '00:00') + ' ' + (r.created || '');
-function putRec(rec, removeId){
+function putRec(rec, removeId, old){
   Object.keys(S.cache).forEach(m => { S.cache[m] = S.cache[m].filter(x => x.id !== (removeId || rec.id)); });
+  if ((rec && rec.book === '公帳') || (old && old.book === '公帳')) S.split = null;   // 公帳變了，平分要重算
+  saveCache();
   if (!rec) return;
   const m = rec.date.slice(0, 7);
   if (S.cache[m]){ S.cache[m].push(rec); S.cache[m].sort((a, b) => recKey(b) < recKey(a) ? -1 : 1); }
 }
 
-function logoutLocal(){ store.del('snap'); S.token = ''; saveToken(''); document.querySelectorAll('.sheet, .mask').forEach(x => x.remove()); document.body.style.overflow = ''; showLogin(); }
+function logoutLocal(){ store.del('snap'); store.del('cache'); S.cache = {}; S.split = null; S.token = ''; saveToken(''); document.querySelectorAll('.sheet, .mask').forEach(x => x.remove()); document.body.style.overflow = ''; showLogin(); }
 async function logout(){
   if (!await ask('登出', '確定要登出嗎？', '登出')) return;
   try { await call('logout'); } catch(e){}
@@ -654,10 +665,51 @@ async function logout(){
 /* =========================================================
  * 資料載入
  * ========================================================= */
+/* 手機上記住帳本資料：切換頁面不用每次等伺服器（打開 App 時在背景更新） */
+var cacheTimer = null;
+function saveCache(){
+  clearTimeout(cacheTimer);
+  cacheTimer = setTimeout(() => {
+    try {
+      const keep = Object.keys(S.cache).sort().slice(-15), months = {};
+      keep.forEach(k => months[k] = S.cache[k]);
+      store.set('cache', JSON.stringify({ who: S.me && S.me.name, months, split: S.split || null }));
+    } catch(e){}
+  }, 300);
+}
+function loadCache(name){
+  try { const c = JSON.parse(store.get('cache') || 'null'); if (c && c.who === name){ S.cache = c.months || {}; S.split = c.split || null; } } catch(e){}
+}
+// 開 App 後在背景一次抓好：今年＋近 6 個月的紀錄、公帳平分、圖表元件
+async function prefetch(){
+  const cur = S.today.slice(0, 7), from = [addMonths(cur, -5), cur.slice(0, 4) + '-01'].sort()[0];
+  try {
+    const [list, split] = await Promise.all([
+      call('listRecords', { from: from + '-01', to: cur + '-' + pad2(lastDay(cur)) }),
+      S.me.adult ? call('split').catch(() => null) : Promise.resolve(null),
+      loadScript(LIBS.chart).catch(() => null)]);
+    const before = JSON.stringify([S.cache, S.split]);
+    for (let m = from; m <= cur; m = addMonths(m, 1)) S.cache[m] = list.filter(r => r.date.slice(0, 7) === m);
+    if (split) S.split = split;
+    saveCache();
+    if (JSON.stringify([S.cache, S.split]) !== before && ['home', 'list', 'stats'].includes(S.tab)) softRender();
+  } catch(e){}
+}
+// 重畫目前這頁，但不跳回最上面
+async function softRender(){
+  const y = window.scrollY;
+  charts.forEach(c => c.destroy()); charts = [];
+  try {
+    if (S.tab === 'home') await renderHome();
+    if (S.tab === 'list') await renderList();
+    if (S.tab === 'stats') await renderStats();
+  } catch(e){}
+  window.scrollTo(0, y);
+}
 async function monthRecords(ym, force){
   if (!force && S.cache[ym]) return S.cache[ym];
   const list = await call('listRecords', { from: ym + '-01', to: ym + '-' + pad2(lastDay(ym)) });
-  S.cache[ym] = list; return list;
+  S.cache[ym] = list; saveCache(); return list;
 }
 async function rangeRecords(fromYm, toYm){
   const months = []; for (let m = fromYm; m <= toYm; m = addMonths(m, 1)) months.push(m);
@@ -665,6 +717,7 @@ async function rangeRecords(fromYm, toYm){
   if (missing.length){
     const list = await call('listRecords', { from: missing[0] + '-01', to: missing[missing.length-1] + '-' + pad2(lastDay(missing[missing.length-1])) });
     missing.forEach(m => S.cache[m] = list.filter(r => r.date.slice(0, 7) === m));
+    saveCache();
   }
   return months.reduce((a, m) => a.concat(S.cache[m]), []);
 }
@@ -790,8 +843,9 @@ async function renderStats(){
   const yr = S.month.slice(0, 4);
   const isFam = S.statBook === '公帳';
   const showSplit = isFam && S.me.adult;
-  const [all, yearAll, split] = await Promise.all([rangeRecords(from, S.month), isFam ? rangeRecords(yr + '-01', yr + '-12') : Promise.resolve([]),
-    showSplit ? call('split').catch(e => ({ error: String(e) })) : Promise.resolve(null), loadScript(LIBS.chart)]);
+  const needSplit = showSplit && !S.split;
+  const [all, yearAll] = await Promise.all([rangeRecords(from, S.month), isFam ? rangeRecords(yr + '-01', yr + '-12') : Promise.resolve([]), loadScript(LIBS.chart)]);
+  const split = showSplit ? S.split : null;
   // 公帳只算大人（Allen、Vivian）記的；家庭公帳＝自己付的，臺銀公帳＝臺銀帳戶付的
   const fam = r => r.book === '公帳' && isAdultName(r.by);
   const mine = r => r.book === '個人' && r.by === S.me.name;
@@ -866,18 +920,19 @@ async function renderStats(){
   if (S.me.adult) parts.push({ key:'bank', title:'🏦 臺銀公帳', sub:'從臺銀帳戶付的', pick: r => fam(r) && r.pay === '臺銀' });
   const blocks = parts.map(x => Object.assign(x, block(x.key, x.pick, x.key === 'fam' ? '家庭公帳' : '臺銀公帳')));
   $('#view').innerHTML = head + blocks.map(x => `
-    <button class="fold ${S.statOpen[x.key] ? 'open' : ''}" data-fold="${x.key}">
+    <button class="fold ${x.key} ${S.statOpen[x.key] ? 'open' : ''}" data-fold="${x.key}">
       <span class="ft">${x.title}<small>${x.sub}・${monthLabel(S.month)}${S.statType} NT$ ${money(x.total)}</small></span>
       <span class="chev">${S.statOpen[x.key] ? '▲' : '▼'}</span></button>
     ${S.statOpen[x.key] ? `<div class="fold-body">${x.html}</div>` : ''}`).join('') + `
-    ${showSplit ? bankCard(true) : ''}
-    ${showSplit ? splitHtml(split, Number(yr)) : ''}`;
-  document.querySelectorAll('[data-fold]').forEach(b => b.onclick = () => { S.statOpen[b.dataset.fold] = !S.statOpen[b.dataset.fold]; go('stats'); });
+    ${showSplit ? (split ? splitHtml(split, Number(yr)) : '<div class="sec-title"><span>⚖️ 公帳平分（各付一半）</span></div><div class="card"><div class="empty" style="padding:14px"><div class="spin" style="margin:0 auto 8px;width:30px;height:30px;border-width:4px"></div>計算中…</div></div>') : ''}`;
+  document.querySelectorAll('[data-fold]').forEach(b => b.onclick = () => { S.statOpen[b.dataset.fold] = !S.statOpen[b.dataset.fold]; softRender(); });
+  if (needSplit) call('split').then(d => { S.split = d; saveCache(); if (S.tab === 'stats' && S.statBook === '公帳') softRender(); })
+    .catch(e => { const c = document.querySelector('.empty .spin'); if (c) c.parentNode.innerHTML = esc(e); });
   blocks.forEach(x => { if (S.statOpen[x.key]) x.draw(); });
   const sb = $('#bSettle'); if (sb) sb.onclick = () => settleDialog(split);
   document.querySelectorAll('[data-sdel]').forEach(b => b.onclick = async () => {
     if (!await ask('刪除還款', '確定要刪除這筆還款紀錄嗎？', '刪除', true)) return;
-    try { await call('deleteSettle', { id: b.dataset.sdel }, '刪除中…'); toast('已刪除'); go('stats'); } catch(e){ toast(String(e)); }
+    try { S.split = await call('deleteSettle', { id: b.dataset.sdel }, '刪除中…'); saveCache(); toast('已刪除'); softRender(); } catch(e){ toast(String(e)); }
   });
 }
 
@@ -1141,7 +1196,7 @@ function openForm(rec){
       const saved = await call('saveRecord', { id: F.id || '', owner: F.owner, time: F.time, type: F.type, book: F.book, pay: F.book === '公帳' && isAdultName(F.owner) ? F.pay : '', amount: n, cat: F.cat, date: F.date,
         store: F.store, invoice: F.invoice, items: F.items, note: F.note, source: F.source }, '儲存中…');
       toast((isEdit ? '✅ 已修改' : `✅ 已記帳：${F.cat} NT$ ${money(n)}`) + (saved.by !== S.me.name ? `（記給 ${saved.by}）` : ''), 3000);
-      page.close(); putRec(saved);
+      page.close(); putRec(saved, null, rec);
       if (saved.pay === '臺銀' || (rec && rec.pay === '臺銀')) refreshBank();
       if (!isEdit) S.month = F.date.slice(0, 7);
       go(S.tab === 'settings' ? 'home' : S.tab);
@@ -1154,7 +1209,7 @@ function openForm(rec){
 
   async function del(){
     if (!await ask('刪除紀錄', `確定要刪除「${F.store || F.cat} NT$ ${money(F.amount)}」嗎？刪除後無法復原。`, '刪除', true)) return;
-    try { await call('deleteRecord', { id: F.id }, '刪除中…'); toast('已刪除'); page.close(); putRec(null, F.id); if (F.pay === '臺銀') refreshBank(); go(S.tab); }
+    try { await call('deleteRecord', { id: F.id }, '刪除中…'); toast('已刪除'); page.close(); putRec(null, F.id, rec); if (F.pay === '臺銀') refreshBank(); go(S.tab); }
     catch(e){ toast(String(e)); }
   }
 
@@ -1617,8 +1672,8 @@ function settleDialog(d){
     m.querySelector('[data-c]').onclick = close;
     m.querySelector('[data-ok]').onclick = async () => {
       if (!Number(a.value)){ m.querySelector('.amount-box').classList.add('bad'); return toast('請輸入金額'); }
-      try { await call('saveSettle', { from, to: other(), amount: Number(a.value), date: m.querySelector('#sd').value, note: m.querySelector('#sn').value }, '儲存中…');
-            close(); toast('✅ 已記還款'); go('stats'); } catch(e){ toast(String(e)); }
+      try { S.split = await call('saveSettle', { from, to: other(), amount: Number(a.value), date: m.querySelector('#sd').value, note: m.querySelector('#sn').value }, '儲存中…');
+            saveCache(); close(); toast('✅ 已記還款'); softRender(); } catch(e){ toast(String(e)); }
     };
   });
 }
