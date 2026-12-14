@@ -405,7 +405,7 @@ const LIBS = {
   xlsx:  'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
 };
 // 公帳彙總欄位（和伺服器、Excel 一致）
-const APP_VER = '14';
+const APP_VER = '15';
 const SUM_COLS = ['電費', '水費', '瓦斯費', '宸學費', '瑄學費', '網路費', '管理費', '餐飲費', '生活雜費'];
 const sumCol = c => SUM_COLS.indexOf(c) >= 0 && c !== '餐飲費' && c !== '生活雜費' ? c : (c === '餐飲' || c === '飲料' || c === '餐飲費') ? '餐飲費' : '生活雜費';
 const PALETTE = ['#5B6CFF','#F59E0B','#14B8A6','#EF5A9A','#8B5CF6','#22C55E','#F97316','#0EA5E9','#E5484D','#A3A3A3','#84CC16','#D946EF','#64748B','#FACC15'];
@@ -439,6 +439,9 @@ const canManage = owner => owner === S.me.name || (S.me.adult && !isAdultName(ow
 const canEditRec = r => canManage(r.by) || r.proxy === S.me.name;
 const nowHM = () => { const d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
 const avatar = (name, cls) => `<span class="avatar ${cls||''}" style="background:${userColor(name)}">${esc((name||'?')[0])}</span>`;
+// 大頭照（有設定才用照片；帳目旁邊仍用 A、V、B、S 字母）
+const userPhoto = name => { const u = (S.users || []).find(x => x.name === name); return (u && u.avatar) || (S.me && S.me.name === name && S.me.avatar) || ''; };
+const photo = (name, cls) => { const p = userPhoto(name); return p && /^data:image\/(jpeg|png|webp);base64,/.test(p) ? `<span class="avatar ${cls||''}" style="background:#ddd url(${p}) center/cover no-repeat"></span>` : avatar(name, cls); };
 const catIcon = (type, name) => (S.cats.find(c => c.type === type && c.name === name) || {}).icon || '🏷️';
 const pad2 = n => ('0' + n).slice(-2);
 const store = {
@@ -603,8 +606,7 @@ function applyBoot(b){
   if (!S.month) S.month = S.today.slice(0, 7);
   if (b.month){ S.cache[(b.today || S.today).slice(0, 7)] = b.month; saveCache(); }
   document.documentElement.style.setProperty('--me', b.me.color);
-  $('#meAvatar').style.background = 'rgba(255,255,255,.25)';
-  $('#meAvatar').textContent = b.me.name[0];
+  paintMeAvatar();
   $('#hello').textContent = 'Hi，' + b.me.name;
   const snap = Object.assign({}, b); delete snap.month; delete snap.pending;
   store.set('snap', JSON.stringify(snap));
@@ -943,6 +945,7 @@ function renderSettings(){
   const m = (cls, ic, title, sub, fn) => `<button onclick="${fn}"><span class="mi ${cls}">${icon(ic)}</span><span class="mt">${title}${sub ? `<small>${sub}</small>` : ''}</span><span class="chev">${icon('right')}</span></button>`;
   $('#view').innerHTML = `
     <div class="menu">
+      ${m('c6', 'camera', '我的頭像', S.me.avatar ? '點這裡換一張照片' : '放一張自己喜歡的大頭照', 'openAvatar()')}
       ${m('c1', 'mail', '我的 Email', esc(S.me.email || '尚未填寫（預算超過時通知用）'), 'openEmail()')}
       ${m('c2', 'target', '預算設定', S.me.adult ? '家庭總額、各分類、個人' : '自己每個月的預算', 'openBudgets()')}
       ${m('c3', 'repeat', '每月固定收支', '房貸、保險、水電…自動記帳', 'openRecurring()')}
@@ -957,6 +960,7 @@ function renderSettings(){
     </div>
     <div class="menu">
       ${m('c1', 'lock', '修改密碼', '', 'openChangePin()')}
+      ${S.me.adult ? m('c2', 'lock', '幫家人重設密碼', '家人忘記密碼時使用', 'openResetPin()') : ''}
       ${m('c7', 'logout', '登出', '', 'logout()')}
     </div>
     <p style="text-align:center;color:var(--sub);font-size:14px">忘記密碼請找家裡的管理者重設</p>`;
@@ -1019,7 +1023,7 @@ function openForm(rec){
   // 大人可以「記給」別人（代記）：表單最上方一行「記給：誰 ▾」
   function pickOwner(){
     readForm();
-    dialog(`<h3>這筆要記給誰？</h3><div class="who-list">${S.users.map(u => `<button class="member${u.name === F.owner ? ' on' : ''}" data-u="${esc(u.name)}">${avatar(u.name)}${esc(u.name === S.me.name ? u.name + '（自己）' : u.name)}</button>`).join('')}</div>
+    dialog(`<h3>這筆要記給誰？</h3><div class="who-list">${S.users.map(u => `<button class="member${u.name === F.owner ? ' on' : ''}" data-u="${esc(u.name)}">${photo(u.name)}${esc(u.name === S.me.name ? u.name + '（自己）' : u.name)}</button>`).join('')}</div>
       <p style="font-size:15px;margin:14px 0 0">記給別人時，這筆會算在對方的帳裡，並標示「${esc(S.me.name)} 代記」。</p>`, (m, close) => {
       m.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { F.owner = b.dataset.u; if (!isAdultName(F.owner)){ F.book = '個人'; F.pay = ''; } close(); render(); });
     });
@@ -1042,7 +1046,7 @@ function openForm(rec){
     const catBtn = c => `<button class="cat ${F.cat === c.name ? 'on' : ''}" data-cat="${esc(c.name)}"><span class="em">${c.icon}</span>${esc(c.name)}</button>`;
     const extra = cats.length - SHOW;
     const ownerRow = (S.me.adult || F.owner !== S.me.name) ? `<button class="owner-row${isEdit ? ' ro' : ''}" id="bOwner" style="--oc:${userColor(F.owner)}">
-        <span class="lbl">記給</span>${avatar(F.owner, 'sm')}<b>${esc(F.owner)}</b>${F.owner === S.me.name ? '<span class="self">（自己）</span>' : '<span class="self">（' + esc(S.me.name) + ' 代記）</span>'}
+        <span class="lbl">記給</span>${photo(F.owner, 'sm')}<b>${esc(F.owner)}</b>${F.owner === S.me.name ? '<span class="self">（自己）</span>' : '<span class="self">（' + esc(S.me.name) + ' 代記）</span>'}
         ${S.me.adult ? '<span class="chev">▾ 換人</span>' : ''}</button>` : '';
     root.querySelector('#fBody').innerHTML = `
       ${ownerRow}
@@ -1800,6 +1804,85 @@ function openHomeScreen(){
     <div class="card"><b>🍎 iPhone（Safari）</b><ol class="steps"><li>點下方中間的「分享」按鈕（方框加向上箭頭）</li><li>往下滑，點「加入主畫面」</li><li>名稱可改成「我們這一家記帳本」，按「新增」</li></ol></div>
     <div class="card"><b>🤖 Android（Chrome）</b><ol class="steps"><li>點右上角「⋮」</li><li>點「加到主畫面」或「安裝應用程式」</li><li>按「新增」</li></ol></div>
     <p class="fhint">完成後，主畫面會出現圖示，一點就能直接開啟記帳。同一支手機登入一次後，90 天內不用再輸入密碼（按「登出」才需要重新登入）。</p>`);
+}
+
+
+function paintMeAvatar(){
+  const el = $('#meAvatar'), p = S.me && S.me.avatar;
+  if (p && /^data:image\/(jpeg|png|webp);base64,/.test(p)){ el.textContent = ''; el.style.background = `#ddd url(${p}) center/cover no-repeat`; }
+  else { el.style.background = 'rgba(255,255,255,.25)'; el.textContent = S.me.name[0]; }
+}
+function saveSnapUsers(){ try { const s = JSON.parse(store.get('snap') || 'null'); if (s){ s.me = S.me; s.users = S.users; store.set('snap', JSON.stringify(s)); } } catch(e){} }
+
+/* ---------- 我的頭像 ---------- */
+function openAvatar(){
+  let data = S.me.avatar || '';
+  openPage('我的頭像', `
+    <div class="card" style="text-align:center">
+      <div id="avPrev" style="display:flex;justify-content:center;margin:6px 0 12px"></div>
+      <p class="fhint" style="margin:0">照片會裁成圓形小圖，顯示在上方問候列、記帳的「記給」和設定裡。<br>每筆帳目旁邊還是用 A、V、B、S 字母標示。</p>
+    </div>
+    <input type="file" id="avFile" accept="image/*" class="hidden">
+    <button class="btn" id="avPick">${icon('camera')} 選一張照片</button>
+    <div style="height:10px"></div>
+    <button class="btn sec" id="avSave" disabled>${icon('check')} 儲存</button>
+    <div style="height:10px"></div>
+    <button class="btn sec" id="avDel" ${S.me.avatar ? '' : 'disabled'}>改回字母</button>`, (p, close) => {
+    const paint = () => { p.querySelector('#avPrev').innerHTML = data ? `<span class="avatar" style="width:120px;height:120px;background:#ddd url(${data}) center/cover no-repeat"></span>` : `<span class="avatar" style="width:120px;height:120px;font-size:52px;background:${userColor(S.me.name)}">${esc(S.me.name[0])}</span>`; };
+    paint();
+    const f = p.querySelector('#avFile');
+    p.querySelector('#avPick').onclick = () => f.click();
+    f.onchange = async () => {
+      const file = f.files[0]; f.value = ''; if (!file) return;
+      try {
+        loading(true, '處理照片中…');
+        const url = URL.createObjectURL(file);
+        const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej('這張照片讀不出來，請換一張'); i.src = url; });
+        const side = Math.min(img.naturalWidth, img.naturalHeight), N = 160;
+        const c = document.createElement('canvas'); c.width = c.height = N;
+        c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, N, N);
+        URL.revokeObjectURL(url);
+        data = c.toDataURL('image/jpeg', 0.82);
+        paint(); p.querySelector('#avSave').disabled = false;
+      } catch(e){ toast(String(e)); } finally { loading(false); }
+    };
+    const apply = async (val, msg) => {
+      try {
+        const saved = await call('setAvatar', { data: val }, '儲存中…');
+        S.me.avatar = saved; const u = S.users.find(x => x.name === S.me.name); if (u) u.avatar = saved;
+        saveSnapUsers(); paintMeAvatar(); toast(msg); close(); if (S.tab === 'settings') renderSettings();
+      } catch(e){ toast(String(e)); }
+    };
+    p.querySelector('#avSave').onclick = () => apply(data, '✅ 頭像已更新');
+    p.querySelector('#avDel').onclick = () => apply('', '已改回字母');
+  });
+}
+
+/* ---------- 幫家人重設密碼（大人） ---------- */
+function openResetPin(){
+  const others = S.users.filter(u => u.name !== S.me.name);
+  let who = '';
+  openPage('幫家人重設密碼', `
+    <div class="card">
+      <p style="margin:0 0 12px">家人忘記密碼時使用。重設後，對方下次登入會像第一次一樣，<b>自己設定新的 4 位數密碼</b>，你不會知道對方的新密碼。</p>
+      <div class="field"><label>要重設誰的密碼？</label><div class="who-list" id="rpWho"></div></div>
+      <div class="field"><label>輸入「你自己」的密碼確認</label><input id="rpMine" class="input" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></div>
+    </div>
+    <button class="btn" id="rpGo">${icon('check')} 重設密碼</button>`, (p, close) => {
+    const paint = () => {
+      p.querySelector('#rpWho').innerHTML = others.map(u => `<button class="member${u.name === who ? ' on' : ''}" data-w="${esc(u.name)}">${photo(u.name)}${esc(u.name)}</button>`).join('');
+      p.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { who = b.dataset.w; paint(); });
+    };
+    paint();
+    p.querySelector('#rpGo').onclick = async () => {
+      const mine = p.querySelector('#rpMine').value;
+      if (!who) return toast('請先選擇要重設誰的密碼');
+      if (!/^\d{4}$/.test(mine)) return toast('請輸入你自己的 4 位數密碼');
+      if (!await ask('重設密碼', `確定要重設 ${who} 的密碼嗎？${who} 的手機會被登出，下次登入時自己設定新密碼。`, '重設')) return;
+      try { await call('resetPin', { name: who, myPin: mine }, '重設中…'); toast(`✅ 已重設，請 ${who} 重新登入並設定新密碼`, 4000); close(); }
+      catch(e){ toast(String(e)); }
+    };
+  });
 }
 
 function openChangePin(){
