@@ -76,6 +76,10 @@ main{padding:16px 16px calc(110px + env(safe-area-inset-bottom))}
 .sum .row b{display:block;font-size:19px}
 .sum.me{background:linear-gradient(135deg,var(--me),#8E7CFF)}
 .sum.family{background:linear-gradient(135deg,#F59E0B,#F97316)}
+.sum.bank{background:linear-gradient(135deg,#0E9F6E,#0F766E);display:block;width:100%;text-align:left;color:#fff}
+.sum.bank .go{font-size:15px;opacity:.9;margin-top:2px}
+.pill.bank{background:#DCFCE7;color:#047857}
+.pay-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}.pay-row .lbl{font-size:15px;font-weight:700;color:var(--sub);white-space:nowrap}.pay-row .seg{flex:1;min-width:0}
 .banner{display:flex;align-items:center;gap:12px;background:#FFF7E6;border:1.5px solid #FCD9A0;color:#92400E;border-radius:16px;padding:14px 16px;margin-bottom:14px;font-weight:600;width:100%;text-align:left}
 .banner.ok{background:#ECFDF3;border-color:#A6E9C1;color:#166534}
 
@@ -395,7 +399,7 @@ const LIBS = {
   xlsx:  'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
 };
 // 公帳彙總欄位（和伺服器、Excel 一致）
-const APP_VER = '12';
+const APP_VER = '13';
 const SUM_COLS = ['電費', '水費', '瓦斯費', '宸學費', '瑄學費', '網路費', '管理費', '餐飲費', '生活雜費'];
 const sumCol = c => SUM_COLS.indexOf(c) >= 0 && c !== '餐飲費' && c !== '生活雜費' ? c : (c === '餐飲' || c === '飲料' || c === '餐飲費') ? '餐飲費' : '生活雜費';
 const PALETTE = ['#5B6CFF','#F59E0B','#14B8A6','#EF5A9A','#8B5CF6','#22C55E','#F97316','#0EA5E9','#E5484D','#A3A3A3','#84CC16','#D946EF','#64748B','#FACC15'];
@@ -587,7 +591,7 @@ function applyBoot(b){
     window._verWarned = true;
     setTimeout(() => dialog(`<h3>🆕 有新版本</h3><p>請把 App 完全關掉（從背景滑掉）再重新打開；還是舊版的話，下拉畫面重新整理。</p><button class="btn" data-ok>知道了</button>`, (m, close) => m.querySelector('[data-ok]').onclick = close), 600);
   }
-  Object.assign(S, { me: b.me, users: b.users, cats: b.cats, pending: b.pending || [], budgets: b.budgets || [], today: localToday() });
+  Object.assign(S, { me: b.me, users: b.users, cats: b.cats, pending: b.pending || [], budgets: b.budgets || [], bank: b.bank || null, today: localToday() });
   if (!S.month) S.month = S.today.slice(0, 7);
   if (b.month) S.cache[(b.today || S.today).slice(0, 7)] = b.month;
   document.documentElement.style.setProperty('--me', b.me.color);
@@ -714,7 +718,7 @@ function recHtml(r, showDate){
     <span class="mid">
       <div class="name">${esc(r.store || r.cat)}</div>
       <div class="meta">${showDate ? esc(r.date.slice(5).replace('-', '/')) + ' ' : ''}${r.time ? esc(r.time) + '・' : (showDate ? '・' : '')}${esc(r.cat)}
-        ${r.book === '公帳' ? '<span class="pill family">公帳</span>' : ''}
+        ${r.book === '公帳' ? '<span class="pill family">公帳</span>' : ''}${r.pay === '臺銀' ? '<span class="pill bank">🏦 臺銀</span>' : ''}
         ${avatar(r.by, 'xs')}${mine ? '' : esc(r.by)}
         ${r.proxy ? '<span class="pill mine">' + esc(r.proxy) + ' 代記</span>' : ''}
         ${r.prize ? '<span class="pill prize">🎉 中獎</span>' : ''}</div>
@@ -741,6 +745,7 @@ async function renderHome(){
       <div class="big">NT$ ${money(s.fam.inc - s.fam.exp)}</div>
       <div class="row"><div>收入<b>${money(s.fam.inc)}</b></div><div>支出<b>${money(s.fam.exp)}</b></div></div>
     </div>
+    ${bankCard()}
     <div class="sec-title"><span>🎯 預算</span><a onclick="openBudgets()">設定</a></div>
     <div class="card">${S.budgets.length ? S.budgets.map(b => budgetHtml(b, list)).join('') :
       `<div class="empty" style="padding:14px">還沒設定預算<br><button class="link" onclick="openBudgets()">＋ 新增預算</button></div>`}</div>
@@ -816,6 +821,7 @@ async function renderStats(){
     <div class="card"><div class="chartbox" style="height:340px"><canvas id="famYear"></canvas></div>
       <div class="legend">${SUM_COLS.map((c, i) => famYear.col[i] ? `<div class="lg"><span class="sw" style="background:${PALETTE[i]}"></span><span class="nm">${c}</span><span class="pc" style="width:auto">平均 ${money(famYear.avg[i])}</span><span class="am">${money(famYear.col[i])}</span></div>` : '').join('')}</div>
       <p class="fhint">平均＝有花錢的月份平均。和匯出 Excel 的「公帳彙總」同一份數字。</p></div>` : ''}
+    ${showSplit ? bankCard(true) : ''}
     ${showSplit ? splitHtml(split, Number(yr)) : ''}
     <div class="sec-title"><span>近 6 個月收支</span></div>
     <div class="card"><div class="chartbox"><canvas id="bars"></canvas></div></div>`;
@@ -851,6 +857,7 @@ function renderSettings(){
       ${m('c2', 'target', '預算設定', '家庭總額、各分類、個人', 'openBudgets()')}
       ${m('c3', 'repeat', '每月固定收支', '房貸、保險、水電…自動記帳', 'openRecurring()')}
       ${m('c4', 'tag', '分類管理', '新增自己的分類', 'openCategories()')}
+      ${S.me.adult ? m('c3', 'target', '臺銀帳戶', S.bank && S.bank.set ? '目前餘額 NT$ ' + money(S.bank.balance) : '設定起始餘額、記錄存入', 'openBank()') : ''}
     </div>
     <div class="menu">
       ${m('c7', 'gift', '發票對獎', '自動比對已記帳的發票', 'openPrize()')}
@@ -893,7 +900,7 @@ function openRecord(id){
   dialog(`<h3>${catIcon(r.type, r.cat)} ${esc(r.store || r.cat)}</h3>
     <p class="amt ${r.type === '收入' ? 'inc' : 'exp'}" style="font-size:30px;font-weight:800;margin-bottom:10px">${r.type === '收入' ? '+' : '-'}NT$ ${money(r.amount)}</p>
     <div class="card" style="box-shadow:none;background:var(--bg)">
-      ${[['日期', r.date + (r.time ? ' ' + r.time : '')], ['帳本', r.book], ['分類', r.cat], ['記帳人', r.by], ['代記人', r.proxy], ['發票號碼', r.invoice], ['品項', r.items], ['備註', r.note], ['中獎', r.prize]]
+      ${[['日期', r.date + (r.time ? ' ' + r.time : '')], ['帳本', r.book], ['付款', r.pay === '臺銀' ? '🏦 臺銀帳戶' : ''], ['分類', r.cat], ['記帳人', r.by], ['代記人', r.proxy], ['發票號碼', r.invoice], ['品項', r.items], ['備註', r.note], ['中獎', r.prize]]
         .filter(x => x[1]).map(x => `<div style="display:flex;gap:12px;padding:5px 0"><b style="width:78px;flex:none;color:var(--sub)">${x[0]}</b><span style="word-break:break-all">${esc(x[1])}</span></div>`).join('')}
     </div>
     <p style="font-size:15px;margin:10px 0 14px">這筆是 ${esc(r.by)} 記的，只有 ${esc(r.by)} 可以修改</p>
@@ -902,7 +909,7 @@ function openRecord(id){
 
 function openForm(rec){
   const isEdit = !!(rec && rec.id);
-  const F = Object.assign({ type:'支出', book:'個人', amount:'', cat:'', date:S.today, time: nowHM(), store:'', invoice:'', items:'', note:'', source:'手動' }, rec || {});
+  const F = Object.assign({ type:'支出', book:'個人', pay:'', amount:'', cat:'', date:S.today, time: nowHM(), store:'', invoice:'', items:'', note:'', source:'手動' }, rec || {});
   ['amount', 'store', 'invoice', 'items', 'note', 'time'].forEach(k => F[k] = String(F[k] == null ? '' : F[k]));
   F.owner = isEdit ? rec.by : S.me.name;
   const origin = JSON.stringify(F);
@@ -962,6 +969,9 @@ function openForm(rec){
           <button class="${F.book === '個人' ? 'on' : ''}" data-book="個人">👤 個人</button>
           <button class="${F.book === '公帳' ? 'on' : ''}" data-book="公帳">🏠 公帳</button></div>
       </div>
+      ${F.book === '公帳' && isAdultName(F.owner) ? `<div class="pay-row"><span class="lbl">付款</span><div class="seg sm">
+          <button class="${F.pay !== '臺銀' ? 'on' : ''}" data-pay="">👛 自己付</button>
+          <button class="${F.pay === '臺銀' ? 'on' : ''}" data-pay="臺銀">🏦 臺銀帳戶</button></div></div>` : ''}
       <div class="field tight">
         <div class="amount-box sm ${F.type === '支出' ? 'exp' : 'inc'} ${errs.amount ? 'bad' : ''}"><span>NT$</span>
           <input id="fAmount" inputmode="numeric" pattern="[0-9]*" placeholder="輸入金額" value="${esc(F.amount)}" autocomplete="off"></div>
@@ -994,6 +1004,7 @@ function openForm(rec){
   function bind(){
     root.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { readForm(); if (F.type !== b.dataset.type){ F.type = b.dataset.type; F.cat = ''; } render(); });
     root.querySelectorAll('[data-book]').forEach(b => b.onclick = () => { readForm(); F.book = b.dataset.book; render(); });
+    root.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => { readForm(); F.pay = b.dataset.pay; render(); });
     root.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { readForm(); F.cat = b.dataset.cat; render(); });
     const amt = root.querySelector('#fAmount');
     amt.oninput = () => { const d = amt.value.replace(/[^\d]/g, '').replace(/^0+/, '').slice(0, 8); if (amt.value !== d) amt.value = d; };
@@ -1094,10 +1105,11 @@ function openForm(rec){
     if (F.date < addMonths(S.today.slice(0, 7), -12) + '-01' && !await ask('日期確認', `日期是 ${F.date}，已經超過一年前了，確定嗎？`, '確定')) return;
     const btn = root.querySelector('#fSave'); btn.disabled = true;
     try {
-      const saved = await call('saveRecord', { id: F.id || '', owner: F.owner, time: F.time, type: F.type, book: F.book, amount: n, cat: F.cat, date: F.date,
+      const saved = await call('saveRecord', { id: F.id || '', owner: F.owner, time: F.time, type: F.type, book: F.book, pay: F.book === '公帳' && isAdultName(F.owner) ? F.pay : '', amount: n, cat: F.cat, date: F.date,
         store: F.store, invoice: F.invoice, items: F.items, note: F.note, source: F.source }, '儲存中…');
       toast((isEdit ? '✅ 已修改' : `✅ 已記帳：${F.cat} NT$ ${money(n)}`) + (saved.by !== S.me.name ? `（記給 ${saved.by}）` : ''), 3000);
       page.close(); putRec(saved);
+      if (saved.pay === '臺銀' || (rec && rec.pay === '臺銀')) refreshBank();
       if (!isEdit) S.month = F.date.slice(0, 7);
       go(S.tab === 'settings' ? 'home' : S.tab);
     } catch(e){
@@ -1109,7 +1121,7 @@ function openForm(rec){
 
   async function del(){
     if (!await ask('刪除紀錄', `確定要刪除「${F.store || F.cat} NT$ ${money(F.amount)}」嗎？刪除後無法復原。`, '刪除', true)) return;
-    try { await call('deleteRecord', { id: F.id }, '刪除中…'); toast('已刪除'); page.close(); putRec(null, F.id); go(S.tab); }
+    try { await call('deleteRecord', { id: F.id }, '刪除中…'); toast('已刪除'); page.close(); putRec(null, F.id); if (F.pay === '臺銀') refreshBank(); go(S.tab); }
     catch(e){ toast(String(e)); }
   }
 
@@ -1440,6 +1452,95 @@ function openCategories(type){
     draw();
   });
 }
+/* ---------- 臺銀帳戶 ---------- */
+function bankCard(inStats){
+  if (!S.me.adult) return '';
+  const b = S.bank;
+  if (!b || !b.set) return `<button class="sum bank" onclick="openBank()"><div class="t">🏦 臺銀帳戶</div>
+    <div class="big" style="font-size:22px">還沒設定起始餘額</div><div class="go">點這裡輸入目前帳戶裡有多少錢 ›</div></button>`;
+  return `<button class="sum bank" onclick="openBank()"><div class="t">🏦 臺銀帳戶餘額</div>
+    <div class="big">NT$ ${money(b.balance)}</div><div class="go">${inStats ? '看存入、支出明細 ›' : '點這裡看明細、記存入 ›'}</div></button>`;
+}
+async function refreshBank(){
+  if (!S.me.adult) return;
+  try { const d = await call('bank'); S.bank = { set: d.set, balance: d.balance }; saveSnapBank();
+        if (S.tab === 'home' || S.tab === 'settings') go(S.tab); } catch(e){}
+}
+function saveSnapBank(){ try { const s = JSON.parse(store.get('snap') || 'null'); if (s){ s.bank = S.bank; store.set('snap', JSON.stringify(s)); } } catch(e){} }
+function openBank(){
+  openPage('🏦 臺銀帳戶', '<div id="kBody"><div class="empty"><div class="spin" style="margin:0 auto"></div></div></div>', async (p, close) => {
+    let d;
+    const after = x => { d = x; S.bank = { set: d.set, balance: d.balance }; saveSnapBank(); draw(); if (S.tab === 'home' || S.tab === 'settings' || S.tab === 'stats') go(S.tab); };
+    const draw = () => {
+      const body = p.querySelector('#kBody');
+      if (!d.set){
+        body.innerHTML = `<div class="card"><p style="margin:0 0 10px">先輸入<b>臺銀帳戶目前有多少錢</b>，之後 App 會自動幫你算：</p>
+          <p class="fhint" style="margin:0">餘額＝起始餘額＋存進臺銀的錢－從臺銀付的公帳開銷</p></div>
+          <button class="btn" id="kStart">設定起始餘額</button>`;
+        body.querySelector('#kStart').onclick = startDialog; return;
+      }
+      const ym = S.today.slice(0, 7), mon = d.entries.filter(e => e.date.slice(0, 7) === ym && e.kind !== '起始餘額');
+      const inM = mon.filter(e => e.amount > 0).reduce((s, e) => s + e.amount, 0), outM = mon.filter(e => e.amount < 0).reduce((s, e) => s - e.amount, 0);
+      body.innerHTML = `
+        <div class="sum bank" style="cursor:default"><div class="t">🏦 目前餘額</div><div class="big">NT$ ${money(d.balance)}</div>
+          <div class="row"><div>本月存入<b>${money(inM)}</b></div><div>本月支出<b>${money(outM)}</b></div></div></div>
+        <button class="btn" id="kDep">＋ 存入臺銀</button>
+        <p class="fhint" style="margin:10px 2px">從臺銀付的開銷：在「記一筆」選 🏠 公帳 → 付款選「🏦 臺銀帳戶」，就會自動扣掉。臺銀的錢不算進公帳平分。</p>
+        <div class="sec-title"><span>明細</span></div>
+        <div class="card">${d.entries.map(e => `<div class="item"><span class="em">${e.kind === '存入' ? '💰' : e.kind === '起始餘額' ? '🏁' : e.kind === '收入' ? '💵' : catIcon('支出', e.cat)}</span>
+          <div class="mid"><b>${esc(e.title)}</b><small>${esc(e.date)}${e.kind === '支出' || e.kind === '收入' ? '・' + esc(e.who) : ''}${e.note ? '・' + esc(e.note) : ''}・餘額 ${money(e.balance)}</small></div>
+          <b class="amt ${e.amount >= 0 ? 'inc' : 'exp'}" style="white-space:nowrap">${e.kind === '起始餘額' ? '' : e.amount >= 0 ? '+' : '-'}${money(Math.abs(e.amount))}</b>
+          ${e.kind === '存入' ? `<button class="iconbtn danger" style="width:38px;height:38px;flex:none;box-shadow:none;background:#FEECEC" data-kdel="${esc(e.id)}" aria-label="刪除">${icon('trash')}</button>` : ''}
+          ${e.kind === '起始餘額' ? `<button class="link" style="flex:none" id="kEditStart">修改</button>` : ''}</div>`).join('')}</div>
+        <p class="fhint">起始餘額從 ${esc(d.startDate)} 開始算，這天之前的紀錄不會算進來。</p>`;
+      body.querySelector('#kDep').onclick = depositDialog;
+      const es = body.querySelector('#kEditStart'); if (es) es.onclick = startDialog;
+      body.querySelectorAll('[data-kdel]').forEach(b => b.onclick = async () => {
+        if (!await ask('刪除存入紀錄', '確定要刪除這筆存入嗎？刪除後餘額會跟著改。', '刪除', true)) return;
+        try { after(await call('deleteDeposit', { id: b.dataset.kdel }, '刪除中…')); toast('已刪除'); } catch(e){ toast(String(e)); }
+      });
+    };
+    const amtInput = id => { const a = document.getElementById(id); a.oninput = () => { a.value = a.value.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '').slice(0, 9); }; return a; };
+    function startDialog(){
+      dialog(`<h3>臺銀帳戶起始餘額</h3>
+        <p style="font-size:16px">輸入某一天臺銀帳戶裡有多少錢（可看存摺或網銀），之後就從這天開始算。</p>
+        <div class="field"><label>帳戶金額</label><div class="amount-box inc"><span>NT$</span><input id="ka" inputmode="numeric" pattern="[0-9]*" placeholder="0" value="${d.set ? d.startAmount : ''}"></div></div>
+        <div class="field"><label>是哪一天的金額</label><input id="kd" type="date" class="input" value="${d.set ? d.startDate : S.today}"></div>
+        <div class="btnrow"><button class="btn sec" data-c>取消</button><button class="btn" data-ok>儲存</button></div>`, (m, closeD) => {
+        const a = amtInput('ka');
+        m.querySelector('[data-c]').onclick = closeD;
+        m.querySelector('[data-ok]').onclick = async () => {
+          if (a.value === ''){ m.querySelector('.amount-box').classList.add('bad'); return toast('請輸入金額'); }
+          try { const x = await call('saveBankStart', { amount: Number(a.value), date: m.querySelector('#kd').value }, '儲存中…'); closeD(); after(x); toast('✅ 已設定'); } catch(e){ toast(String(e)); }
+        };
+      });
+    }
+    function depositDialog(){
+      let who = S.me.name;
+      dialog(`<h3>存入臺銀</h3>
+        <div class="field"><label>誰存的</label><div class="seg" id="kw"></div></div>
+        <div class="field"><label>金額</label><div class="amount-box inc"><span>NT$</span><input id="ka" inputmode="numeric" pattern="[0-9]*" placeholder="0"></div></div>
+        <div class="field"><label>日期</label><input id="kd" type="date" class="input" value="${S.today}"></div>
+        <div class="field"><label>說明 <span class="opt">（選填）</span></label><input id="kn" class="input" maxlength="100" placeholder="例如：12 月家用"></div>
+        <div class="btnrow"><button class="btn sec" data-c>取消</button><button class="btn" data-ok>儲存</button></div>`, (m, closeD) => {
+        const adults = S.users.filter(u => u.adult).map(u => u.name);
+        if (!adults.includes(who)) who = adults[0];
+        const paint = () => { m.querySelector('#kw').innerHTML = adults.map(n => `<button class="${n === who ? 'on' : ''}" data-w="${esc(n)}">${esc(n)}</button>`).join('');
+          m.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { who = b.dataset.w; paint(); }); };
+        paint();
+        const a = amtInput('ka');
+        m.querySelector('[data-c]').onclick = closeD;
+        m.querySelector('[data-ok]').onclick = async () => {
+          if (!Number(a.value)){ m.querySelector('.amount-box').classList.add('bad'); return toast('請輸入金額'); }
+          try { const x = await call('saveDeposit', { who, amount: Number(a.value), date: m.querySelector('#kd').value, note: m.querySelector('#kn').value }, '儲存中…');
+                closeD(); after(x); toast('✅ 已記存入'); } catch(e){ toast(String(e)); }
+        };
+      });
+    }
+    try { d = await call('bank'); after(d); } catch(e){ p.querySelector('#kBody').innerHTML = `<div class="empty">${esc(e)}</div>`; }
+  });
+}
+
 /* ---------- 公帳平分 ---------- */
 function splitHtml(d, year){
   if (!d) return '';
@@ -1460,7 +1561,7 @@ function splitHtml(d, year){
           <td>${r.settledA ? esc(A[0]) + ' ' + money(r.settledA) : ''}${r.settledV ? (r.settledA ? '<br>' : '') + esc(V[0]) + ' ' + money(r.settledV) : ''}</td></tr>`).join('')}
         <tr><td class="l b">年底還要補</td><td></td><td class="b">${money(y.endA)}</td><td class="b">${money(y.endV)}</td><td></td></tr>
       </table></div>` : `<div class="empty" style="padding:12px">${year} 年還沒有公帳</div>`}
-      <p class="fhint">每月：每人該付＝公帳總開銷÷2，須補＝該付－自己記在公帳的金額。前一年沒補完的會自動帶過來。</p>
+      <p class="fhint">每月：每人該付＝公帳總開銷÷2，須補＝該付－自己記在公帳的金額。前一年沒補完的會自動帶過來。從🏦臺銀帳戶付的不算進平分。</p>
       <button class="btn sec small" id="bSettle" style="margin-top:6px">＋ 記一筆還款</button>
       ${d.settles.length ? `<div style="margin-top:12px">${d.settles.slice(0, 12).map(x => `<div class="item"><span class="em">💸</span>
         <div class="mid"><b>${esc(x.from)} → ${esc(x.to)}　NT$ ${money(x.amount)}</b><small>${esc(x.date)}${x.note ? '・' + esc(x.note) : ''}</small></div>
@@ -1545,7 +1646,7 @@ function autoCols(rows){
 function openExport(){
   const pages = ['① 全部明細：你看得到的所有紀錄', '② 我的個人帳'].concat(S.me.adult ? ['③ 孩子的個人帳'] : [],
     ['公帳明細：Allen、Vivian 記的公帳', '公帳彙總：每年一張表，各月份的電費、水費、瓦斯費、宸學費、瑄學費、網路費、管理費、餐飲費、生活雜費、總開銷，含 Total 和平均每月'],
-    S.me.adult ? ['公帳平分：每月 Allen、Vivian 須補、已補、日期說明，最上面是目前結算'] : []);
+    S.me.adult ? ['公帳平分：每月 Allen、Vivian 須補、已補、日期說明，最上面是目前結算（臺銀帳戶付的不算）', '臺銀帳戶：起始餘額、每筆存入和支出、每次異動後的餘額'] : []);
   openPage('匯出 Excel', `
     <div class="card">
       <b>一個 Excel 檔，分頁有：</b>
