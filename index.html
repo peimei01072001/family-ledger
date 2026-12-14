@@ -405,7 +405,7 @@ const LIBS = {
   xlsx:  'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
 };
 // 公帳彙總欄位（和伺服器、Excel 一致）
-const APP_VER = '13';
+const APP_VER = '14';
 const SUM_COLS = ['電費', '水費', '瓦斯費', '宸學費', '瑄學費', '網路費', '管理費', '餐飲費', '生活雜費'];
 const sumCol = c => SUM_COLS.indexOf(c) >= 0 && c !== '餐飲費' && c !== '生活雜費' ? c : (c === '餐飲' || c === '飲料' || c === '餐飲費') ? '餐飲費' : '生活雜費';
 const PALETTE = ['#5B6CFF','#F59E0B','#14B8A6','#EF5A9A','#8B5CF6','#22C55E','#F97316','#0EA5E9','#E5484D','#A3A3A3','#84CC16','#D946EF','#64748B','#FACC15'];
@@ -797,11 +797,11 @@ async function renderHome(){
       <div class="big">NT$ ${money(s.me.inc - s.me.exp)}</div>
       <div class="row"><div>收入<b>${money(s.me.inc)}</b></div><div>支出<b>${money(s.me.exp)}</b></div></div>
     </div>
-    <div class="sum family">
+    ${S.me.adult ? `<div class="sum family">
       <div class="t">🏠 家庭公帳・${isNow ? '本月' : monthLabel(S.month)}</div>
       <div class="big">NT$ ${money(s.fam.inc - s.fam.exp)}</div>
       <div class="row"><div>收入<b>${money(s.fam.inc)}</b></div><div>支出<b>${money(s.fam.exp)}</b></div></div>
-    </div>
+    </div>` : ''}
     ${bankCard()}
     <div class="sec-title"><span>🎯 預算</span><a onclick="openBudgets()">設定</a></div>
     <div class="card">${S.budgets.length ? S.budgets.map(b => budgetHtml(b, list)).join('') :
@@ -826,7 +826,7 @@ async function renderList(){
   rows.forEach(r => (groups[r.date] = groups[r.date] || []).push(r));
   const days = Object.keys(groups).sort().reverse();
   $('#view').innerHTML = `
-    <div class="seg">${segBtn('全部')}${segBtn('個人')}${segBtn('公帳')}${S.me.adult ? segBtn('孩子') : ''}</div>
+    ${S.me.adult ? `<div class="seg">${segBtn('全部')}${segBtn('個人')}${segBtn('公帳')}${segBtn('孩子')}</div>` : ''}
     <div class="chips">${chip('全部')}${chip('支出')}${chip('收入')}</div>
     <input class="search" placeholder="🔍 搜尋店家、分類、備註…" value="${esc(f.q)}" oninput="S.listFilter.q=this.value;clearTimeout(window._qt);window._qt=setTimeout(()=>{renderList().then(()=>{const s=$('.search');s.focus();s.setSelectionRange(s.value.length,s.value.length);})},400)">
     ${days.length ? days.map(d => {
@@ -841,6 +841,7 @@ async function renderStats(){
   $('#view').innerHTML = '<div class="empty"><div class="spin" style="margin:0 auto"></div></div>';
   const from = addMonths(S.month, -5);
   const yr = S.month.slice(0, 4);
+  if (!S.me.adult) S.statBook = '個人';
   const isFam = S.statBook === '公帳';
   const showSplit = isFam && S.me.adult;
   const needSplit = showSplit && !S.split;
@@ -850,6 +851,7 @@ async function renderStats(){
   const fam = r => r.book === '公帳' && isAdultName(r.by);
   const mine = r => r.book === '個人' && r.by === S.me.name;
   if (S.statBook !== '公帳' && S.statBook !== '個人' && !(S.me.adult && kids().includes(S.statBook))) S.statBook = '個人';
+  if (!S.me.adult) S.statBook = '個人';   // 孩子只看自己的個人帳
   const kid = name => r => r.book === '個人' && r.by === name;
   const months = []; for (let m = from; m <= S.month; m = addMonths(m, 1)) months.push(m);
   S.statOpen = S.statOpen || {};
@@ -902,7 +904,7 @@ async function renderStats(){
   const segB = v => `<button class="${S.statBook === v ? 'on' : ''}" onclick="S.statBook='${v}';go('stats')">${v === '個人' ? '👤 我的' : v === '公帳' ? '🏠 公帳' : '🧒 ' + esc(v)}</button>`;
   const segT = v => `<button class="${S.statType === v ? 'on' : ''} ${v === '支出' ? 'e' : 'n'}" onclick="S.statType='${v}';go('stats')">${v}</button>`;
   const head = `
-    <div class="seg">${segB('個人')}${segB('公帳')}${S.me.adult ? kids().map(segB).join('') : ''}</div>
+    ${S.me.adult ? `<div class="seg">${segB('個人')}${segB('公帳')}${kids().map(segB).join('')}</div>` : ''}
     <div class="fhint" style="text-align:center">${S.statBook === '個人' ? '只有你自己的個人帳' : isFam ? '家庭公帳（Allen、Vivian 記的），點一下展開' : esc(S.statBook) + ' 的個人帳'}</div>
     <div class="seg exp" style="margin-top:10px">${segT('支出')}${segT('收入')}</div>`;
   Chart.defaults.font.size = 14;
@@ -942,7 +944,7 @@ function renderSettings(){
   $('#view').innerHTML = `
     <div class="menu">
       ${m('c1', 'mail', '我的 Email', esc(S.me.email || '尚未填寫（預算超過時通知用）'), 'openEmail()')}
-      ${m('c2', 'target', '預算設定', '家庭總額、各分類、個人', 'openBudgets()')}
+      ${m('c2', 'target', '預算設定', S.me.adult ? '家庭總額、各分類、個人' : '自己每個月的預算', 'openBudgets()')}
       ${m('c3', 'repeat', '每月固定收支', '房貸、保險、水電…自動記帳', 'openRecurring()')}
       ${m('c4', 'tag', '分類管理', '新增自己的分類', 'openCategories()')}
       ${S.me.adult ? m('c3', 'target', '臺銀帳戶', S.bank && S.bank.set ? '目前餘額 NT$ ' + money(S.bank.balance) : '設定起始餘額、記錄存入', 'openBank()') : ''}
@@ -1000,6 +1002,7 @@ function openForm(rec){
   const F = Object.assign({ type:'支出', book:'個人', pay:'', amount:'', cat:'', date:S.today, time: nowHM(), store:'', invoice:'', items:'', note:'', source:'手動' }, rec || {});
   ['amount', 'store', 'invoice', 'items', 'note', 'time'].forEach(k => F[k] = String(F[k] == null ? '' : F[k]));
   F.owner = isEdit ? rec.by : S.me.name;
+  if (!isAdultName(F.owner)) F.book = '個人';
   const origin = JSON.stringify(F);
   let notice = '';
   let seller = '';
@@ -1018,7 +1021,7 @@ function openForm(rec){
     readForm();
     dialog(`<h3>這筆要記給誰？</h3><div class="who-list">${S.users.map(u => `<button class="member${u.name === F.owner ? ' on' : ''}" data-u="${esc(u.name)}">${avatar(u.name)}${esc(u.name === S.me.name ? u.name + '（自己）' : u.name)}</button>`).join('')}</div>
       <p style="font-size:15px;margin:14px 0 0">記給別人時，這筆會算在對方的帳裡，並標示「${esc(S.me.name)} 代記」。</p>`, (m, close) => {
-      m.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { F.owner = b.dataset.u; close(); render(); });
+      m.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { F.owner = b.dataset.u; if (!isAdultName(F.owner)){ F.book = '個人'; F.pay = ''; } close(); render(); });
     });
   }
 
@@ -1053,9 +1056,9 @@ function openForm(rec){
         <div class="seg sm exp">
           <button class="${F.type === '支出' ? 'on' : ''} e" data-type="支出">支出</button>
           <button class="${F.type === '收入' ? 'on' : ''} n" data-type="收入">收入</button></div>
-        <div class="seg sm">
+        ${isAdultName(F.owner) ? `<div class="seg sm">
           <button class="${F.book === '個人' ? 'on' : ''}" data-book="個人">👤 個人</button>
-          <button class="${F.book === '公帳' ? 'on' : ''}" data-book="公帳">🏠 公帳</button></div>
+          <button class="${F.book === '公帳' ? 'on' : ''}" data-book="公帳">🏠 公帳</button></div>` : '<div class="seg sm"><button class="on" style="pointer-events:none">👤 個人帳</button></div>'}
       </div>
       ${F.book === '公帳' && isAdultName(F.owner) ? `<div class="pay-row"><span class="lbl">付款</span><div class="seg sm">
           <button class="${F.pay !== '臺銀' ? 'on' : ''}" data-pay="">👛 自己付</button>
@@ -1396,7 +1399,7 @@ function openBudgets(){
                   : `<div class="fhint" style="margin-bottom:8px">由 ${esc(b.owner)} 設定</div>`)).join('')
           : '<div class="empty" style="padding:14px">還沒有預算</div>'}</div>
         <button class="btn" id="bAdd">＋ 新增預算</button>
-        <p class="fhint" style="margin-top:14px">💡 預算以「每月支出」計算。超過時：公帳預算寄信給全家，個人預算只寄給本人；孩子的預算會寄給孩子和大人（每個預算每月提醒一次）。</p>`;
+        <p class="fhint" style="margin-top:14px">💡 預算以「每月支出」計算。${S.me.adult ? '超過時：公帳預算寄信給 Allen、Vivian，個人預算只寄給本人；孩子的預算會寄給孩子和大人（每個預算每月提醒一次）。' : '超過時會寄信提醒你和爸媽（每個預算每月提醒一次）。'}</p>`;
       const goEm = p.querySelector('#goEm'); if (goEm) goEm.onclick = openEmail;
       p.querySelector('#bAdd').onclick = () => budgetForm();
       p.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => budgetForm(S.budgets.find(x => x.id === b.dataset.edit)));
@@ -1406,9 +1409,9 @@ function openBudgets(){
       });
     };
     const budgetForm = (b) => {
-      let scope = b ? (b.scope === '孩子' ? b.who : b.scope) : '公帳';
+      let scope = b ? (b.scope === '孩子' ? b.who : b.scope) : (S.me.adult ? '公帳' : '個人');
       dialog(`<h3>${b ? '修改' : '新增'}預算</h3>
-        <div class="field"><label>範圍</label><div class="seg" id="bs"><button data-s="公帳">🏠 公帳</button><button data-s="個人">👤 我的</button>${S.me.adult ? kids().map(k => `<button data-s="${esc(k)}">🧒 ${esc(k)}</button>`).join('') : ''}</div></div>
+        <div class="field"><label>範圍</label><div class="seg" id="bs">${S.me.adult ? '<button data-s="公帳">🏠 公帳</button>' : ''}<button data-s="個人">👤 我的</button>${S.me.adult ? kids().map(k => `<button data-s="${esc(k)}">🧒 ${esc(k)}</button>`).join('') : ''}</div></div>
         <div class="field"><label>分類</label><select id="bc" class="input"><option value="全部">全部（總額）</option>
           ${S.cats.filter(c => c.type === '支出').map(c => `<option value="${esc(c.name)}">${c.icon} ${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label>每月金額</label><div class="amount-box exp"><span>NT$</span><input id="ba" inputmode="numeric" pattern="[0-9]*" placeholder="0" value="${b ? b.amount : ''}"></div></div>
@@ -1449,7 +1452,7 @@ function openRecurring(){
       p.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => recurForm(list.find(x => x.id === b.dataset.edit)));
     };
     const recurForm = (r) => {
-      const R = Object.assign({ name:'', type:'支出', book:'公帳', cat:'', mode:'固定', amount:'', day:5, enabled:true, owner: S.me.name }, r || {});
+      const R = Object.assign({ name:'', type:'支出', book: S.me.adult ? '公帳' : '個人', cat:'', mode:'固定', amount:'', day:5, enabled:true, owner: S.me.name }, r || {});
       const todayDay = Number(S.today.slice(8));
       const fp = openPage(r ? '修改固定收支' : '新增固定收支', '<div id="rf"></div>', (q, closeF) => {
         const drawF = (errs) => {
@@ -1459,7 +1462,7 @@ function openRecurring(){
             <div class="field"><label>名稱</label><input id="rn" class="input ${errs.name ? 'bad' : ''}" maxlength="20" placeholder="例如：房貸、電費、薪水" value="${esc(R.name)}">
               ${errs.name ? `<div class="ferr">${errs.name}</div>` : ''}</div>
             <div class="field"><div class="seg exp"><button class="e ${R.type === '支出' ? 'on' : ''}" data-t="支出">💸 支出</button><button class="n ${R.type === '收入' ? 'on' : ''}" data-t="收入">💰 收入</button></div></div>
-            <div class="field"><div class="seg"><button class="${R.book === '個人' ? 'on' : ''}" data-b="個人">👤 我的個人</button><button class="${R.book === '公帳' ? 'on' : ''}" data-b="公帳">🏠 家庭公帳</button></div></div>
+            ${isAdultName(R.owner) ? `<div class="field"><div class="seg"><button class="${R.book === '個人' ? 'on' : ''}" data-b="個人">👤 我的個人</button><button class="${R.book === '公帳' ? 'on' : ''}" data-b="公帳">🏠 家庭公帳</button></div></div>` : ''}
             <div class="field"><label>分類</label><div class="cats ${errs.cat ? 'bad' : ''}">${S.cats.filter(c => c.type === R.type).map(c => `<button class="cat ${R.cat === c.name ? 'on' : ''}" data-c="${esc(c.name)}"><span class="em">${c.icon}</span>${esc(c.name)}</button>`).join('')}</div>
               ${errs.cat ? `<div class="ferr">${errs.cat}</div>` : ''}</div>
             <div class="field"><label>金額</label><div class="seg"><button class="${R.mode === '固定' ? 'on' : ''}" data-m="固定">固定金額</button><button class="${R.mode === '變動' ? 'on' : ''}" data-m="變動">每月不同</button></div>
@@ -1475,7 +1478,7 @@ function openRecurring(){
           showTm(); q.querySelector('#rd').onchange = showTm;
           q.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { read(); if (R.type !== b.dataset.t){ R.type = b.dataset.t; R.cat = ''; } drawF(); });
           q.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { read(); R.book = b.dataset.b; drawF(); });
-          q.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { read(); R.owner = b.dataset.o; drawF(); });
+          q.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { read(); R.owner = b.dataset.o; if (!isAdultName(R.owner)) R.book = '個人'; drawF(); });
           q.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { read(); R.cat = b.dataset.c; drawF(); });
           q.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { read(); R.mode = b.dataset.m; drawF(); });
           const a = q.querySelector('#ra'); if (a) a.oninput = () => { a.value = a.value.replace(/[^\d]/g, '').replace(/^0+/, '').slice(0, 8); };
@@ -1683,7 +1686,7 @@ function saveSnapCats(){ try { const s = JSON.parse(store.get('snap') || 'null')
 function openPrize(){
   openPage('發票對獎', `<div id="zBody">
       <div class="card" style="text-align:center"><div style="font-size:52px">🎁</div>
-        <p style="margin:6px 0 16px;color:var(--sub)">自動抓取最新中獎號碼，比對所有已記帳的發票號碼（你的個人帳＋公帳）</p>
+        <p style="margin:6px 0 16px;color:var(--sub)">自動抓取最新中獎號碼，比對所有已記帳的發票號碼（${S.me.adult ? '你的個人帳＋公帳' : '你的個人帳'}）</p>
         <button class="btn" id="zGo">開始對獎</button></div>
       <div id="zRes"></div>
       <details class="card"><summary style="font-weight:700">自動抓不到號碼？手動輸入</summary><div id="zManual" style="margin-top:12px"></div></details>
@@ -1733,13 +1736,13 @@ function autoCols(rows){
 
 function openExport(){
   const pages = ['① 全部明細：你看得到的所有紀錄', '② 我的個人帳'].concat(S.me.adult ? ['③ 孩子的個人帳'] : [],
-    ['公帳明細：Allen、Vivian 記的公帳', '公帳彙總：每年一張表，各月份的電費、水費、瓦斯費、宸學費、瑄學費、網路費、管理費、餐飲費、生活雜費、總開銷，含 Total 和平均每月'],
+    S.me.adult ? ['公帳明細：Allen、Vivian 記的公帳', '公帳彙總：每年一張表，各月份的電費、水費、瓦斯費、宸學費、瑄學費、網路費、管理費、餐飲費、生活雜費、總開銷，含 Total 和平均每月'] : [],
     S.me.adult ? ['公帳平分：每月 Allen、Vivian 須補、已補、日期說明，最上面是目前結算（臺銀帳戶付的不算）', '臺銀帳戶：起始餘額、每筆存入和支出、每次異動後的餘額'] : []);
   openPage('匯出 Excel', `
     <div class="card">
       <b>一個 Excel 檔，分頁有：</b>
       <ol class="steps" style="margin-top:8px">${pages.map(x => `<li>${esc(x.replace(/^[①②③] /, ''))}</li>`).join('')}</ol>
-      <p class="fhint">彙總表：餐飲、飲料算「餐飲費」；電費～管理費照同名分類；其他分類都算「生活雜費」。平均每月＝有花錢的月份平均。</p>
+      ${S.me.adult ? '<p class="fhint">彙總表：餐飲、飲料算「餐飲費」；電費～管理費照同名分類；其他分類都算「生活雜費」。平均每月＝有花錢的月份平均。</p>' : ''}
     </div>
     <button class="btn" id="xDl">${icon('download')} 下載 Excel</button>
     <div style="height:12px"></div>
