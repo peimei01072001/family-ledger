@@ -318,6 +318,10 @@ table.split .l{text-align:left}table.split .sub{color:var(--sub)}table.split .b{
 .key{height:clamp(46px,8.6dvh,66px)}
 @media (max-height:600px){ #login.pinmode .logo,#login.pinmode h1{display:none} }
 @media (max-height:640px){ #login{padding-top:calc(18px + env(safe-area-inset-top))} #login .logo{width:60px;height:60px;font-size:32px;border-radius:18px;margin-bottom:8px} #login h1{font-size:22px} #login .hint{margin-bottom:14px} .member{padding:14px 10px;gap:6px} }
+.fold{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--card);border-radius:18px;box-shadow:var(--shadow);padding:14px 16px;margin-top:12px;font-weight:800;font-size:19px}
+.fold .ft{flex:1;min-width:0}.fold .ft small{display:block;font-size:14px;font-weight:600;color:var(--sub);margin-top:2px}
+.fold .chev{color:var(--primary);font-size:15px}.fold.open{background:var(--primary-soft)}
+.fold-body{padding:0 2px}
 </style>
 </head>
 <body>
@@ -784,68 +788,97 @@ async function renderStats(){
   $('#view').innerHTML = '<div class="empty"><div class="spin" style="margin:0 auto"></div></div>';
   const from = addMonths(S.month, -5);
   const yr = S.month.slice(0, 4);
-  const showSplit = S.statBook === '公帳' && S.me.adult;
-  const [all, yearAll, split] = await Promise.all([rangeRecords(from, S.month), S.statBook === '公帳' ? rangeRecords(yr + '-01', yr + '-12') : Promise.resolve([]),
+  const isFam = S.statBook === '公帳';
+  const showSplit = isFam && S.me.adult;
+  const [all, yearAll, split] = await Promise.all([rangeRecords(from, S.month), isFam ? rangeRecords(yr + '-01', yr + '-12') : Promise.resolve([]),
     showSplit ? call('split').catch(e => ({ error: String(e) })) : Promise.resolve(null), loadScript(LIBS.chart)]);
-  // 公帳只算大人（Allen、Vivian）記的；「合計」＝我的個人帳＋公帳
+  // 公帳只算大人（Allen、Vivian）記的；家庭公帳＝自己付的，臺銀公帳＝臺銀帳戶付的
   const fam = r => r.book === '公帳' && isAdultName(r.by);
   const mine = r => r.book === '個人' && r.by === S.me.name;
   if (S.statBook !== '公帳' && S.statBook !== '個人' && !(S.me.adult && kids().includes(S.statBook))) S.statBook = '個人';
   const kid = name => r => r.book === '個人' && r.by === name;
-  const pickBook = S.statBook === '公帳' ? fam : S.statBook === '個人' ? mine : kid(S.statBook);
-  const cur = all.filter(r => r.date.slice(0, 7) === S.month && pickBook(r) && r.type === S.statType);
-  const byCat = {};
-  cur.forEach(r => byCat[r.cat] = (byCat[r.cat] || 0) + r.amount);
-  const cats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]);
-  const total = cats.reduce((s, c) => s + byCat[c], 0);
   const months = []; for (let m = from; m <= S.month; m = addMonths(m, 1)) months.push(m);
-  const sumBy = (m, t) => all.filter(r => r.date.slice(0, 7) === m && pickBook(r) && r.type === t).reduce((s, r) => s + r.amount, 0);
-  const famYear = { grid: Array.from({ length: 12 }, () => SUM_COLS.map(() => 0)), col: SUM_COLS.map(() => 0), avg: [], total: 0 };
-  yearAll.filter(r => fam(r) && r.type === '支出' && r.date.slice(0, 4) === yr).forEach(r => {
-    const m = Number(r.date.slice(5, 7)) - 1, c = SUM_COLS.indexOf(sumCol(r.cat));
-    famYear.grid[m][c] += r.amount; famYear.col[c] += r.amount; famYear.total += r.amount;
-  });
-  famYear.avg = SUM_COLS.map((c, i) => { const n = famYear.grid.filter(row => row[i] > 0).length; return n ? Math.round(famYear.col[i] / n) : 0; });
+  S.statOpen = S.statOpen || {};
+  const fmtK = v => v >= 10000 ? (v / 10000) + '萬' : v;
+
+  // 一組圖：本月分類圓形圖＋（公帳才有）全年彙總長條圖＋近 6 個月收支長條圖
+  function block(key, pick, yearly){
+    const cur = all.filter(r => r.date.slice(0, 7) === S.month && pick(r) && r.type === S.statType);
+    const byCat = {}; cur.forEach(r => byCat[r.cat] = (byCat[r.cat] || 0) + r.amount);
+    const cats = Object.keys(byCat).sort((x, y) => byCat[y] - byCat[x]);
+    const total = cats.reduce((t, c) => t + byCat[c], 0);
+    const sumBy = (m, t) => all.filter(r => r.date.slice(0, 7) === m && pick(r) && r.type === t).reduce((x, r) => x + r.amount, 0);
+    const Y = { grid: Array.from({ length: 12 }, () => SUM_COLS.map(() => 0)), col: SUM_COLS.map(() => 0), avg: [], total: 0 };
+    if (yearly) yearAll.filter(r => pick(r) && r.type === '支出' && r.date.slice(0, 4) === yr).forEach(r => {
+      const m = Number(r.date.slice(5, 7)) - 1, c = SUM_COLS.indexOf(sumCol(r.cat));
+      Y.grid[m][c] += r.amount; Y.col[c] += r.amount; Y.total += r.amount;
+    });
+    Y.avg = SUM_COLS.map((c, i) => { const n = Y.grid.filter(row => row[i] > 0).length; return n ? Math.round(Y.col[i] / n) : 0; });
+    const html = `
+      <div class="sec-title"><span>${monthLabel(S.month)} ${S.statType}分類</span><span style="font-size:16px">NT$ ${money(total)}</span></div>
+      <div class="card">${total ? `<div class="chartbox"><canvas id="pie_${key}"></canvas></div>
+        <div class="legend">${cats.map((c, i) => `<div class="lg"><span class="sw" style="background:${PALETTE[i % PALETTE.length]}"></span>
+          <span class="nm">${catIcon(S.statType, c)} ${esc(c)}</span><span class="pc">${(byCat[c] / total * 100).toFixed(0)}%</span><span class="am">${money(byCat[c])}</span></div>`).join('')}</div>`
+        : `<div class="empty"><div class="e">📊</div>這個月沒有${S.statType}紀錄</div>`}</div>
+      ${yearly ? `<div class="sec-title"><span>${yr} 年${yearly}彙總（每月支出）</span><span style="font-size:16px">NT$ ${money(Y.total)}</span></div>
+      <div class="card">${Y.total ? `<div class="chartbox" style="height:340px"><canvas id="year_${key}"></canvas></div>
+        <div class="legend">${SUM_COLS.map((c, i) => Y.col[i] ? `<div class="lg"><span class="sw" style="background:${PALETTE[i]}"></span><span class="nm">${c}</span><span class="pc" style="width:auto">平均 ${money(Y.avg[i])}</span><span class="am">${money(Y.col[i])}</span></div>` : '').join('')}</div>
+        <p class="fhint">平均＝有花錢的月份平均。</p>` : `<div class="empty"><div class="e">📊</div>${yr} 年還沒有支出</div>`}</div>` : ''}
+      <div class="sec-title"><span>近 6 個月收支</span></div>
+      <div class="card"><div class="chartbox"><canvas id="bars_${key}"></canvas></div></div>`;
+    const draw = () => {
+      if (total) charts.push(new Chart($('#pie_' + key), { type:'doughnut',
+        data:{ labels: cats, datasets:[{ data: cats.map(c => byCat[c]), backgroundColor: cats.map((c, i) => PALETTE[i % PALETTE.length]), borderWidth: 2, borderColor:'#fff' }] },
+        options:{ maintainAspectRatio:false, cutout:'62%', plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ label: c => ` ${c.label}：NT$ ${money(c.raw)}` } } } } }));
+      if (yearly && Y.total) charts.push(new Chart($('#year_' + key), { type:'bar',
+        data:{ labels: ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'],
+          datasets: SUM_COLS.map((c, i) => ({ label: c, data: Y.grid.map(row => row[i]), backgroundColor: PALETTE[i], stack: 's' })).filter((d, i) => Y.col[i]) },
+        options:{ maintainAspectRatio:false, plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ label: c => ` ${c.dataset.label}：NT$ ${money(c.raw)}`, footer: items => '當月合計 NT$ ' + money(Y.grid[items[0].dataIndex].reduce((x, y) => x + y, 0)) } } },
+          scales:{ x:{ stacked:true, ticks:{ autoSkip:false, maxRotation:0, font:{ size:11 } } }, y:{ stacked:true, beginAtZero:true, ticks:{ callback: fmtK } } } } }));
+      charts.push(new Chart($('#bars_' + key), { type:'bar',
+        data:{ labels: months.map(m => Number(m.slice(5)) + '月'),
+          datasets:[{ label:'收入', data: months.map(m => sumBy(m, '收入')), backgroundColor:'#22C55E', borderRadius:6 },
+                    { label:'支出', data: months.map(m => sumBy(m, '支出')), backgroundColor:'#F87171', borderRadius:6 }] },
+        options:{ maintainAspectRatio:false, plugins:{ legend:{ position:'bottom' }, tooltip:{ callbacks:{ label: c => ` ${c.dataset.label}：NT$ ${money(c.raw)}` } } },
+          scales:{ y:{ beginAtZero:true, ticks:{ callback: fmtK } } } } }));
+    };
+    return { html, draw, total };
+  }
+
   const segB = v => `<button class="${S.statBook === v ? 'on' : ''}" onclick="S.statBook='${v}';go('stats')">${v === '個人' ? '👤 我的' : v === '公帳' ? '🏠 公帳' : '🧒 ' + esc(v)}</button>`;
   const segT = v => `<button class="${S.statType === v ? 'on' : ''} ${v === '支出' ? 'e' : 'n'}" onclick="S.statType='${v}';go('stats')">${v}</button>`;
-  $('#view').innerHTML = `
+  const head = `
     <div class="seg">${segB('個人')}${segB('公帳')}${S.me.adult ? kids().map(segB).join('') : ''}</div>
-    <div class="fhint" style="text-align:center">${S.statBook === '個人' ? '只有你自己的個人帳' : S.statBook === '公帳' ? '家庭公帳（Allen、Vivian 記的）' : esc(S.statBook) + ' 的個人帳'}</div>
-    <div class="seg exp" style="margin-top:10px">${segT('支出')}${segT('收入')}</div>
-    <div class="sec-title"><span>${monthLabel(S.month)} ${S.statType}分類</span><span style="font-size:16px">NT$ ${money(total)}</span></div>
-    <div class="card">${total ? `<div class="chartbox"><canvas id="pie"></canvas></div>
-      <div class="legend">${cats.map((c, i) => `<div class="lg"><span class="sw" style="background:${PALETTE[i % PALETTE.length]}"></span>
-        <span class="nm">${catIcon(S.statType, c)} ${esc(c)}</span><span class="pc">${(byCat[c] / total * 100).toFixed(0)}%</span><span class="am">${money(byCat[c])}</span></div>`).join('')}</div>`
-      : `<div class="empty"><div class="e">📊</div>這個月沒有${S.statType}紀錄</div>`}</div>
-    ${S.statBook === '公帳' ? `<div class="sec-title"><span>${yr} 年公帳彙總（每月支出）</span><span style="font-size:16px">NT$ ${money(famYear.total)}</span></div>
-    <div class="card"><div class="chartbox" style="height:340px"><canvas id="famYear"></canvas></div>
-      <div class="legend">${SUM_COLS.map((c, i) => famYear.col[i] ? `<div class="lg"><span class="sw" style="background:${PALETTE[i]}"></span><span class="nm">${c}</span><span class="pc" style="width:auto">平均 ${money(famYear.avg[i])}</span><span class="am">${money(famYear.col[i])}</span></div>` : '').join('')}</div>
-      <p class="fhint">平均＝有花錢的月份平均。和匯出 Excel 的「公帳彙總」同一份數字。</p></div>` : ''}
+    <div class="fhint" style="text-align:center">${S.statBook === '個人' ? '只有你自己的個人帳' : isFam ? '家庭公帳（Allen、Vivian 記的），點一下展開' : esc(S.statBook) + ' 的個人帳'}</div>
+    <div class="seg exp" style="margin-top:10px">${segT('支出')}${segT('收入')}</div>`;
+  Chart.defaults.font.size = 14;
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+
+  if (!isFam){
+    const B = block('one', S.statBook === '個人' ? mine : kid(S.statBook), '');
+    $('#view').innerHTML = head + B.html;
+    B.draw();
+    return;
+  }
+
+  // 公帳：展開式（家庭公帳＝自己付；臺銀公帳＝臺銀帳戶付）
+  const parts = [{ key:'fam', title:'🏠 家庭公帳', sub:'Allen、Vivian 自己付的', pick: r => fam(r) && r.pay !== '臺銀' }];
+  if (S.me.adult) parts.push({ key:'bank', title:'🏦 臺銀公帳', sub:'從臺銀帳戶付的', pick: r => fam(r) && r.pay === '臺銀' });
+  const blocks = parts.map(x => Object.assign(x, block(x.key, x.pick, x.key === 'fam' ? '家庭公帳' : '臺銀公帳')));
+  $('#view').innerHTML = head + blocks.map(x => `
+    <button class="fold ${S.statOpen[x.key] ? 'open' : ''}" data-fold="${x.key}">
+      <span class="ft">${x.title}<small>${x.sub}・${monthLabel(S.month)}${S.statType} NT$ ${money(x.total)}</small></span>
+      <span class="chev">${S.statOpen[x.key] ? '▲' : '▼'}</span></button>
+    ${S.statOpen[x.key] ? `<div class="fold-body">${x.html}</div>` : ''}`).join('') + `
     ${showSplit ? bankCard(true) : ''}
-    ${showSplit ? splitHtml(split, Number(yr)) : ''}
-    <div class="sec-title"><span>近 6 個月收支</span></div>
-    <div class="card"><div class="chartbox"><canvas id="bars"></canvas></div></div>`;
+    ${showSplit ? splitHtml(split, Number(yr)) : ''}`;
+  document.querySelectorAll('[data-fold]').forEach(b => b.onclick = () => { S.statOpen[b.dataset.fold] = !S.statOpen[b.dataset.fold]; go('stats'); });
+  blocks.forEach(x => { if (S.statOpen[x.key]) x.draw(); });
   const sb = $('#bSettle'); if (sb) sb.onclick = () => settleDialog(split);
   document.querySelectorAll('[data-sdel]').forEach(b => b.onclick = async () => {
     if (!await ask('刪除還款', '確定要刪除這筆還款紀錄嗎？', '刪除', true)) return;
     try { await call('deleteSettle', { id: b.dataset.sdel }, '刪除中…'); toast('已刪除'); go('stats'); } catch(e){ toast(String(e)); }
   });
-  Chart.defaults.font.size = 14;
-  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-  if (total) charts.push(new Chart($('#pie'), { type:'doughnut',
-    data:{ labels: cats, datasets:[{ data: cats.map(c => byCat[c]), backgroundColor: cats.map((c, i) => PALETTE[i % PALETTE.length]), borderWidth: 2, borderColor:'#fff' }] },
-    options:{ maintainAspectRatio:false, cutout:'62%', plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ label: c => ` ${c.label}：NT$ ${money(c.raw)}` } } } } }));
-  if (S.statBook === '公帳') charts.push(new Chart($('#famYear'), { type:'bar',
-    data:{ labels: ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'],
-      datasets: SUM_COLS.map((c, i) => ({ label: c, data: famYear.grid.map(row => row[i]), backgroundColor: PALETTE[i], stack: 's' })).filter((d, i) => famYear.col[i]) },
-    options:{ maintainAspectRatio:false, plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ label: c => ` ${c.dataset.label}：NT$ ${money(c.raw)}`, footer: items => '當月合計 NT$ ' + money(famYear.grid[items[0].dataIndex].reduce((a, b) => a + b, 0)) } } },
-      scales:{ x:{ stacked:true, ticks:{ autoSkip:false, maxRotation:0, font:{ size:11 } } }, y:{ stacked:true, beginAtZero:true, ticks:{ callback: v => v >= 10000 ? (v / 10000) + '萬' : v } } } } }));
-  charts.push(new Chart($('#bars'), { type:'bar',
-    data:{ labels: months.map(m => Number(m.slice(5)) + '月'),
-      datasets:[{ label:'收入', data: months.map(m => sumBy(m, '收入')), backgroundColor:'#22C55E', borderRadius:6 },
-                { label:'支出', data: months.map(m => sumBy(m, '支出')), backgroundColor:'#F87171', borderRadius:6 }] },
-    options:{ maintainAspectRatio:false, plugins:{ legend:{ position:'bottom' }, tooltip:{ callbacks:{ label: c => ` ${c.dataset.label}：NT$ ${money(c.raw)}` } } },
-      scales:{ y:{ beginAtZero:true, ticks:{ callback: v => v >= 10000 ? (v / 10000) + '萬' : v } } } } }));
 }
 
 /* ---------- 設定 ---------- */
