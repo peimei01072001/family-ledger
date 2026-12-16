@@ -481,9 +481,25 @@ const LIBS = {
 };
 // 公帳彙總欄位（和伺服器、Excel 一致）
 const APP_VER = '16';
-const SUM_COLS = ['電費', '水費', '瓦斯費', '宸學費', '瑄學費', '網路費', '管理費', '餐飲費', '生活雜費'];
-const sumCol = c => SUM_COLS.indexOf(c) >= 0 && c !== '餐飲費' && c !== '生活雜費' ? c : (c === '餐飲' || c === '飲料' || c === '餐飲費') ? '餐飲費' : '生活雜費';
+const SUM_COLS = ['電費', '水費', '瓦斯費', '學費', '網路費', '管理費', '餐飲費', '生活雜費'];
+const SUM_EDU = ['學費', '宸學費', '瑄學費', '宸遊學'], SUM_FOOD = ['餐飲', '飲料', '早餐', '午餐', '晚餐', '餐飲費'];   // 學費、餐飲費要合併的分類
+const sumCol = c => SUM_EDU.indexOf(c) >= 0 ? '學費' : SUM_FOOD.indexOf(c) >= 0 ? '餐飲費' : SUM_COLS.indexOf(c) >= 0 && c !== '生活雜費' ? c : '生活雜費';
 const PALETTE = ['#5B6CFF','#F59E0B','#14B8A6','#EF5A9A','#8B5CF6','#22C55E','#F97316','#0EA5E9','#E5484D','#A3A3A3','#84CC16','#D946EF','#64748B','#FACC15'];
+// 每個分類固定一個顏色：圓餅圖、長條圖、圖例，任何地方同一個分類都是同一個顏色
+const CAT_COLOR = {
+  '學費':'#4F46E5', '宸學費':'#4F46E5', '瑄學費':'#C084FC', '宸遊學':'#0EA5E9',
+  '餐飲':'#F59E0B', '餐飲費':'#F59E0B', '早餐':'#FACC15', '午餐':'#F97316', '晚餐':'#DC2626', '飲料':'#A16207',
+  '交通':'#2563EB', '日用品':'#14B8A6', '居家水電':'#0E7490', '電費':'#84CC16', '水費':'#22D3EE', '瓦斯費':'#E11D48',
+  '網路費':'#10B981', '管理費':'#78716C', '醫療':'#EC4899', '服飾':'#D946EF', '娛樂':'#7C3AED', '保險':'#475569',
+  '孝親':'#BE185D', '保養品':'#FB7185', '其他':'#94A3B8', '生活雜費':'#64748B',
+  '薪資':'#16A34A', '獎金':'#F59E0B', '投資':'#2563EB', '零用錢':'#EC4899'
+};
+const EXTRA_COLORS = ['#0D9488','#9333EA','#CA8A04','#DB2777','#0284C7','#65A30D','#B91C1C','#7C2D12','#4338CA','#059669'];
+function catColor(name){
+  if (CAT_COLOR[name]) return CAT_COLOR[name];
+  let h = 0; for (const ch of String(name)) h = (h * 31 + ch.codePointAt(0)) >>> 0;   // 新分類：用名稱算出固定的顏色
+  return EXTRA_COLORS[h % EXTRA_COLORS.length];
+}
 const EMOJIS = ['🍱','🍜','☕','🧋','🍰','🛒','🧻','🧴','🚌','🚗','⛽','🅿️','🏠','💡','📱','🌐','🏥','💊','📚','✏️','🎮','🎬','🎤','✈️','👕','👟','💄','💇','🛡️','👵','🐶','🎁','💰','📈','💵','🏦','🎓','⚽','🧸','🏷️'];
 const GUESS = [
   ['餐飲', /便當|飯|麵|咖啡|茶|飲|奶|餐|食|雞|豬|牛|魚|蛋|麵包|吐司|漢堡|披薩|壽司|水果|蔬|肉|拿鐵|可樂|果汁|零食|餅|糖|巧克力|冰|粥|湯/],
@@ -953,22 +969,22 @@ async function renderStats(){
     const html = `
       <div class="sec-title"><span>${monthLabel(S.month)} ${S.statType}分類</span><span style="font-size:16px">NT$ ${money(total)}</span></div>
       <div class="card">${total ? `<div class="chartbox"><canvas id="pie_${key}"></canvas></div>
-        <div class="legend">${cats.map((c, i) => `<div class="lg"><span class="sw" style="background:${PALETTE[i % PALETTE.length]}"></span>
+        <div class="legend">${cats.map((c, i) => `<div class="lg"><span class="sw" style="background:${catColor(c)}"></span>
           <span class="nm">${catIcon(S.statType, c)} ${esc(c)}</span><span class="pc">${(byCat[c] / total * 100).toFixed(0)}%</span><span class="am">${money(byCat[c])}</span></div>`).join('')}</div>`
         : `<div class="empty"><div class="e">📊</div>這個月沒有${S.statType}紀錄</div>`}</div>
       ${yearly ? `<div class="sec-title"><span>${yr} 年${yearly}彙總（每月支出）</span><span style="font-size:16px">NT$ ${money(Y.total)}</span></div>
       <div class="card">${Y.total ? `<div class="chartbox" style="height:340px"><canvas id="year_${key}"></canvas></div>
-        <div class="legend">${SUM_COLS.map((c, i) => Y.col[i] ? `<div class="lg"><span class="sw" style="background:${PALETTE[i]}"></span><span class="nm">${c}</span><span class="pc" style="width:auto">平均 ${money(Y.avg[i])}</span><span class="am">${money(Y.col[i])}</span></div>` : '').join('')}</div>
+        <div class="legend">${SUM_COLS.map((c, i) => Y.col[i] ? `<div class="lg"><span class="sw" style="background:${catColor(c)}"></span><span class="nm">${c}</span><span class="pc" style="width:auto">平均 ${money(Y.avg[i])}</span><span class="am">${money(Y.col[i])}</span></div>` : '').join('')}</div>
         <p class="fhint">平均＝有花錢的月份平均。</p>` : `<div class="empty"><div class="e">📊</div>${yr} 年還沒有支出</div>`}</div>` : ''}
       <div class="sec-title"><span>近 6 個月收支</span></div>
       <div class="card"><div class="chartbox"><canvas id="bars_${key}"></canvas></div></div>`;
     const draw = () => {
       if (total) charts.push(new Chart($('#pie_' + key), { type:'doughnut',
-        data:{ labels: cats, datasets:[{ data: cats.map(c => byCat[c]), backgroundColor: cats.map((c, i) => PALETTE[i % PALETTE.length]), borderWidth: 2, borderColor:'#fff' }] },
+        data:{ labels: cats, datasets:[{ data: cats.map(c => byCat[c]), backgroundColor: cats.map(c => catColor(c)), borderWidth: 2, borderColor:'#fff' }] },
         options:{ maintainAspectRatio:false, cutout:'62%', plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ label: c => ` ${c.label}：NT$ ${money(c.raw)}` } } } } }));
       if (yearly && Y.total) charts.push(new Chart($('#year_' + key), { type:'bar',
         data:{ labels: ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'],
-          datasets: SUM_COLS.map((c, i) => ({ label: c, data: Y.grid.map(row => row[i]), backgroundColor: PALETTE[i], stack: 's' })).filter((d, i) => Y.col[i]) },
+          datasets: SUM_COLS.map((c, i) => ({ label: c, data: Y.grid.map(row => row[i]), backgroundColor: catColor(c), stack: 's' })).filter((d, i) => Y.col[i]) },
         options:{ maintainAspectRatio:false, plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ label: c => ` ${c.dataset.label}：NT$ ${money(c.raw)}`, footer: items => '當月合計 NT$ ' + money(Y.grid[items[0].dataIndex].reduce((x, y) => x + y, 0)) } } },
           scales:{ x:{ stacked:true, ticks:{ autoSkip:false, maxRotation:0, font:{ size:11 } } }, y:{ stacked:true, beginAtZero:true, ticks:{ callback: fmtK } } } } }));
       charts.push(new Chart($('#bars_' + key), { type:'bar',
@@ -2285,13 +2301,13 @@ function autoCols(rows){
 
 function openExport(){
   const pages = ['① 全部明細：你看得到的所有紀錄', '② 我的個人帳'].concat(S.me.adult ? ['③ 孩子的個人帳'] : [],
-    S.me.adult ? ['公帳明細：Allen、Vivian 記的公帳', '公帳彙總：每年一張表，各月份的電費、水費、瓦斯費、宸學費、瑄學費、網路費、管理費、餐飲費、生活雜費、總開銷，含 Total 和平均每月'] : [],
+    S.me.adult ? ['公帳明細：Allen、Vivian 記的公帳', '公帳彙總：每年一張表，各月份的電費、水費、瓦斯費、學費、網路費、管理費、餐飲費、生活雜費、總開銷，含 Total 和平均每月'] : [],
     S.me.adult ? ['公帳平分：每月 Allen、Vivian 須補、已補、日期說明，最上面是目前結算（臺銀帳戶付的不算）', '臺銀帳戶：起始餘額、每筆存入和支出、每次異動後的餘額'] : []);
   openPage('匯出 Excel', `
     <div class="card">
       <b>一個 Excel 檔，分頁有：</b>
       <ol class="steps" style="margin-top:8px">${pages.map(x => `<li>${esc(x.replace(/^[①②③] /, ''))}</li>`).join('')}</ol>
-      ${S.me.adult ? '<p class="fhint">彙總表：餐飲、飲料算「餐飲費」；電費～管理費照同名分類；其他分類都算「生活雜費」。平均每月＝有花錢的月份平均。</p>' : ''}
+      ${S.me.adult ? '<p class="fhint">彙總表：宸學費、瑄學費、宸遊學算「學費」；餐飲、早餐、午餐、晚餐、飲料算「餐飲費」；電費～管理費照同名分類；其他分類都算「生活雜費」。平均每月＝有花錢的月份平均。</p>' : ''}
     </div>
     <button class="btn" id="xDl">${icon('download')} 下載 Excel</button>
     <div style="height:12px"></div>
