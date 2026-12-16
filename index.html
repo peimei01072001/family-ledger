@@ -77,7 +77,7 @@ main{padding:16px 16px calc(110px + env(safe-area-inset-bottom))}
 .sum.me{background:linear-gradient(135deg,var(--me),#8E7CFF)}
 .sum.family{background:linear-gradient(135deg,#F59E0B,#F97316)}
 .sum.bank{background:linear-gradient(135deg,#0E9F6E,#0F766E);display:block;width:100%;text-align:left;color:#fff}
-.sum.bank .go{font-size:15px;opacity:.9;margin-top:2px}
+.sum .go{font-size:15px;opacity:.9;margin-top:8px}
 .pill.bank{background:#DCFCE7;color:#047857}
 .pay-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}.pay-row .lbl{font-size:15px;font-weight:700;color:var(--sub);white-space:nowrap}.pay-row .seg{flex:1;min-width:0}
 .banner{display:flex;align-items:center;gap:12px;background:#FFF7E6;border:1.5px solid #FCD9A0;color:#92400E;border-radius:16px;padding:14px 16px;margin-bottom:14px;font-weight:600;width:100%;text-align:left}
@@ -305,7 +305,8 @@ input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100
 select.input.pos{width:auto;height:44px;font-size:16px;padding:0 8px;flex:none}
 .who-list .member{font-size:19px;padding:16px 6px}
 table.split{width:100%;border-collapse:collapse;font-size:15px;white-space:nowrap}
-table.split th,table.split td{padding:7px 4px;text-align:right;border-bottom:1px solid var(--line)}
+table.split th,table.split td{padding:10px 4px;text-align:right;border-bottom:1px solid var(--line)}
+table.split th{font-size:13px;line-height:1.25;vertical-align:bottom}
 table.split th{color:var(--sub);font-weight:700;border-bottom:2px solid var(--line)}
 table.split .l{text-align:left}table.split .sub{color:var(--sub)}table.split .b{font-weight:800}
 
@@ -392,6 +393,9 @@ table.split .l{text-align:left}table.split .sub{color:var(--sub)}table.split .b{
 .dy-banner{background:#FFF0F7;border-color:#FFC2DD;color:#9D2F68}
 .dy-banner.note{background:#EEF6FF;border-color:#B9D8FF;color:#1E4E8C}
 nav.bottom button{font-size:13px}
+.sum.tap{cursor:pointer}
+.sum.tap .row>div{cursor:pointer}
+.sum.tap:active{transform:scale(.99)}
 </style>
 </head>
 <body>
@@ -843,15 +847,14 @@ function budgetHtml(b, list){
   </div>`;
 }
 function recHtml(r, showDate){
-  const mine = r.by === S.me.name;
   return `<button class="rec" onclick="openRecord('${esc(r.id)}')">
     <span class="ic">${catIcon(r.type, r.cat)}</span>
     <span class="mid">
       <div class="name">${esc(r.store || r.cat)}</div>
       <div class="meta">${showDate ? esc(r.date.slice(5).replace('-', '/')) + ' ' : ''}${r.time ? esc(r.time) + '・' : (showDate ? '・' : '')}${esc(r.cat)}
         ${r.book === '公帳' ? '<span class="pill family">公帳</span>' : ''}${r.pay === '臺銀' ? '<span class="pill bank">🏦 臺銀</span>' : ''}
-        ${avatar(r.by, 'xs')}${mine ? '' : esc(r.by)}
-        ${r.proxy ? '<span class="pill mine">' + esc(r.proxy) + ' 代記</span>' : ''}
+        ${avatar(r.by, 'xs')}
+        ${r.proxy ? '<span class="pill mine" title="' + esc(r.proxy) + ' 代記">' + esc(r.proxy[0]) + ' 代記</span>' : ''}
         ${r.prize ? '<span class="pill prize">🎉 中獎</span>' : ''}</div>
     </span>
     <span class="amt ${r.type === '收入' ? 'inc' : 'exp'}">${r.type === '收入' ? '+' : '-'}${money(r.amount)}</span>
@@ -867,15 +870,17 @@ async function renderHome(){
   $('#view').innerHTML = `
     ${diaryBanners()}
     ${S.pending.length ? `<button class="banner" onclick="showPending()">${icon('bell')}<span style="flex:1">有 ${S.pending.length} 筆每月固定收支還沒填金額</span>${icon('right')}</button>` : ''}
-    <div class="sum me">
+    <div class="sum me tap" role="button" tabindex="0" onclick="listFrom('個人')">
       <div class="t">👤 我的個人帳・${isNow ? '本月' : monthLabel(S.month)}</div>
       <div class="big">NT$ ${money(s.me.inc - s.me.exp)}</div>
-      <div class="row"><div>收入<b>${money(s.me.inc)}</b></div><div>支出<b>${money(s.me.exp)}</b></div></div>
+      <div class="row"><div onclick="event.stopPropagation();listFrom('個人','收入')">收入<b>${money(s.me.inc)}</b></div><div onclick="event.stopPropagation();listFrom('個人','支出')">支出<b>${money(s.me.exp)}</b></div></div>
+      <div class="go">點這裡看明細 ›</div>
     </div>
-    ${S.me.adult ? `<div class="sum family">
+    ${S.me.adult ? `<div class="sum family tap" role="button" tabindex="0" onclick="listFrom('公帳')">
       <div class="t">🏠 家庭公帳・${isNow ? '本月' : monthLabel(S.month)}</div>
       <div class="big">NT$ ${money(s.fam.inc - s.fam.exp)}</div>
-      <div class="row"><div>收入<b>${money(s.fam.inc)}</b></div><div>支出<b>${money(s.fam.exp)}</b></div></div>
+      <div class="row"><div onclick="event.stopPropagation();listFrom('公帳','收入')">收入<b>${money(s.fam.inc)}</b></div><div onclick="event.stopPropagation();listFrom('公帳','支出')">支出<b>${money(s.fam.exp)}</b></div></div>
+      <div class="go">點這裡看明細 ›</div>
     </div>` : ''}
     ${bankCard()}
     <div class="sec-title"><span>🎯 預算</span><a onclick="openBudgets()">設定</a></div>
@@ -2079,6 +2084,8 @@ function openCategories(type){
   });
 }
 /* ---------- 臺銀帳戶 ---------- */
+// 首頁卡片：點進去看這個月的明細（個人帳／公帳，也可以直接點收入、支出）
+function listFrom(book, type){ S.listFilter = { book, type: type || '全部', q: '' }; window.scrollTo(0, 0); go('list'); }
 function bankCard(inStats){
   if (!S.me.adult) return '';
   const b = S.bank;
@@ -2181,11 +2188,11 @@ function splitHtml(d, year){
         ${amt ? `<div style="font-size:32px;font-weight:800;color:var(--exp)">NT$ ${money(amt)}</div>` : ''}
         <div class="fhint">累計：${esc(A)} 須補 ${money(d.owesA)}、${esc(V)} 須補 ${money(d.owesV)}（已扣掉還款，互相抵銷後就是上面的數字）</div></div>
       ${y ? `<div style="overflow-x:auto"><table class="split">
-        <tr><th class="l">${year}</th><th>Total</th><th>${esc(A)}須補</th><th>${esc(V)}須補</th><th>已補</th></tr>
-        <tr><td class="l sub">前期結餘</td><td></td><td>${money(y.startA)}</td><td>${money(y.startV)}</td><td></td></tr>
-        ${y.rows.map(r => `<tr><td class="l">${r.month}月</td><td>${r.total ? money(r.total) : '–'}</td><td>${money(r.needA)}</td><td>${money(r.needV)}</td>
+        <tr><th class="l">${year}</th><th>公帳<br>總額</th><th>${esc(A)}<br>須補</th><th>${esc(V)}<br>須補</th><th>已還</th></tr>
+        ${y.startA || y.startV ? `<tr><td class="l sub">前期結餘</td><td></td><td>${money(y.startA)}</td><td>${money(y.startV)}</td><td></td></tr>` : ''}
+        ${y.rows.filter(r => r.total || r.settledA || r.settledV || r.needA || r.needV).map(r => `<tr><td class="l">${r.month}月</td><td>${r.total ? money(r.total) : '–'}</td><td>${money(r.needA)}</td><td>${money(r.needV)}</td>
           <td>${r.settledA ? esc(A[0]) + ' ' + money(r.settledA) : ''}${r.settledV ? (r.settledA ? '<br>' : '') + esc(V[0]) + ' ' + money(r.settledV) : ''}</td></tr>`).join('')}
-        <tr><td class="l b">年底還要補</td><td></td><td class="b">${money(y.endA)}</td><td class="b">${money(y.endV)}</td><td></td></tr>
+        <tr><td class="l b">還要補</td><td></td><td class="b">${money(y.endA)}</td><td class="b">${money(y.endV)}</td><td></td></tr>
       </table></div>` : `<div class="empty" style="padding:12px">${year} 年還沒有公帳</div>`}
       <p class="fhint">每月：每人該付＝公帳總開銷÷2，須補＝該付－自己記在公帳的金額。前一年沒補完的會自動帶過來。從🏦臺銀帳戶付的不算進平分。</p>
       <button class="btn sec small" id="bSettle" style="margin-top:6px">＋ 記一筆還款</button>
@@ -2199,7 +2206,8 @@ function settleDialog(d){
   const other = () => from === d.a ? d.v : d.a;
   dialog(`<h3>記一筆還款</h3>
     <div class="field"><label>誰付給誰</label><div class="seg" id="sf"></div></div>
-    <div class="field"><label>金額</label><div class="amount-box exp"><span>NT$</span><input id="sa" inputmode="numeric" pattern="[0-9]*" placeholder="0" value="${d.netA || d.netV || ''}"></div></div>
+    <div class="field"><label>這次還了多少錢</label><div class="amount-box exp"><span>NT$</span><input id="sa" inputmode="numeric" pattern="[0-9]*" placeholder="0" value=""></div>
+      ${d.netA || d.netV ? `<div class="fhint" style="margin-top:6px">目前 ${esc(d.netV > 0 ? d.v : d.a)} 還要補 ${money(d.netA || d.netV)}　<button class="link" id="sAll" type="button">全部還清</button></div>` : ''}</div>
     <div class="field"><label>日期</label><input id="sd" type="date" class="input" value="${S.today}"></div>
     <div class="field"><label>說明 <span class="opt">（選填）</span></label><input id="sn" class="input" maxlength="100" placeholder="例如：轉帳、給現金"></div>
     <div class="btnrow"><button class="btn sec" data-c>取消</button><button class="btn" data-ok>儲存</button></div>`, (m, close) => {
@@ -2207,9 +2215,15 @@ function settleDialog(d){
       m.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { from = b.dataset.f; paint(); }); };
     paint();
     const a = m.querySelector('#sa'); a.oninput = () => { a.value = a.value.replace(/[^\d]/g, '').replace(/^0+/, '').slice(0, 8); };
+    const all = m.querySelector('#sAll'); if (all) all.onclick = () => { a.value = String(d.netA || d.netV); };
     m.querySelector('[data-c]').onclick = close;
     m.querySelector('[data-ok]').onclick = async () => {
-      if (!Number(a.value)){ m.querySelector('.amount-box').classList.add('bad'); return toast('請輸入金額'); }
+      if (!Number(a.value)){ m.querySelector('.amount-box').classList.add('bad'); return toast('請輸入這次還了多少錢'); }
+      const note = m.querySelector('#sn').value.trim(), nNote = Number(note.replace(/[,，\s元]/g, ''));
+      if (nNote && /^[\d,，\s元]+$/.test(note) && nNote !== Number(a.value)){
+        return toast(`說明寫的是 ${money(nNote)}，金額卻是 ${money(Number(a.value))}，請確認金額`, 4500);
+      }
+      if (!await ask('確認還款', `${from} 給 ${other()} NT$ ${money(Number(a.value))}，確定嗎？`, '確定')) return;
       try { S.split = await call('saveSettle', { from, to: other(), amount: Number(a.value), date: m.querySelector('#sd').value, note: m.querySelector('#sn').value }, '儲存中…');
             saveCache(); close(); toast('✅ 已記還款'); softRender(); } catch(e){ toast(String(e)); }
     };
