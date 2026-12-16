@@ -255,7 +255,9 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block;width:100
 .who-list .avatar{width:48px;height:48px;font-size:23px}
 
 /* ---------- 防止畫面左右晃動 ---------- */
-html,body{width:100%;max-width:100%;overflow-x:hidden;overscroll-behavior:none}
+/* 只讓 html 擋橫向捲動；body 用 clip，才不會變成另一個捲動框，害 Android 滑不動 */
+html{width:100%;max-width:100%;overflow-x:hidden;overscroll-behavior-y:none}
+body{width:100%;max-width:100%;overflow-x:clip}
 body{touch-action:pan-y}
 .sheet{overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y}
 .wrap,main,.sheet-body,.card,.field,.cats,.cat{min-width:0;max-width:100%}
@@ -279,6 +281,8 @@ input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100
 .form-sheet .src{height:48px;font-size:17px;border-radius:15px;gap:6px}
 .form-sheet .src .big{width:30px;height:30px;border-radius:9px}
 .form-sheet .src .big svg{width:19px;height:19px}
+.form-sheet .src{min-width:0;overflow:hidden}
+@media (max-width:340px){.form-sheet .src{font-size:15px;gap:3px;padding:0 2px}.form-sheet .src .big{width:24px;height:24px}.form-sheet .src .big svg{width:16px;height:16px}}
 .form-sheet .notice{font-size:16px;padding:10px 12px;margin-bottom:12px}
 .form-sheet .seg-row{gap:10px;margin-bottom:10px}
 .form-sheet .seg.sm button{height:44px;font-size:18px}
@@ -374,8 +378,9 @@ table.split .l{text-align:left}table.split .sub{color:var(--sub)}table.split .b{
 .dy-moods button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:16px;padding:8px 0;font-size:13px;font-weight:700;color:var(--sub);background:#FAF7FF;border:2px solid transparent}
 .dy-moods button b{font-size:34px;line-height:1.1}
 .dy-moods button.on{background:#FFF0F7;border-color:#FF8FC5;color:#C2417F;transform:scale(1.05)}
-.dy-chips{display:flex;flex-wrap:wrap;gap:8px}
-.dy-chips button{height:42px;padding:0 14px;border-radius:21px;background:#FAF7FF;border:2px solid #EDE4FA;font-size:16px;font-weight:600;color:#5F5577}
+.dy-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dy-chips button{min-height:44px;padding:6px 4px;border-radius:16px;background:#FAF7FF;border:2px solid #EDE4FA;font-size:15px;font-weight:600;color:#5F5577;line-height:1.25;word-break:break-all}
+.dy-chips button.dy-add{border-style:dashed;color:#A98BFF;background:#fff}
 .dy-chips button.on{background:#EFE6FF;border-color:#A98BFF;color:#5B3FC4}
 .dy-sec .input{border-radius:14px;background:#FCFBFF}
 .dy-sec textarea.input{min-height:150px;line-height:1.6;font-size:17px;resize:vertical}
@@ -1661,10 +1666,10 @@ const moodEmoji = m => (MOODS.find(x => x[0] === Number(m)) || [0, '・'])[1];
 const DY = {
   weather: ['☀️ 晴天', '⛅ 多雲', '🌧️ 下雨', '⛈️ 雷雨', '🥶 好冷', '🥵 好熱'],
   feelings: ['😊 開心', '🤩 興奮', '😎 驕傲', '😌 平靜', '🙏 感謝', '😴 累', '🥱 無聊', '😬 緊張', '😨 害怕', '😢 難過', '😠 生氣', '🥺 委屈'],
-  place: ['🏠 家', '🏫 學校', '📚 補習班', '👵 阿公阿嬤家', '🌳 公園', '🍜 餐廳', '🚗 路上'],
+  place: ['🏠 家', '🏫 學校', '📚 補習班', '👵 阿公阿嬤', '🌳 公園', '🍜 餐廳', '🚗 路上'],
   did: ['🏫 上學', '📝 寫功課', '⚽ 運動', '🎮 玩', '📖 看書', '🎨 畫畫', '📱 3C', '🎹 才藝課', '🚗 出去玩', '🧹 做家事'],
   energy: ['🔋 電量滿', '🪫 普通', '😪 好累'],
-  people: () => S.users.filter(u => u.name !== S.me.name).map(u => u.name).concat(['同學', '朋友', '老師'])
+  people: () => S.users.filter(u => u.name !== S.me.name).map(u => u.name).concat(['👫 同學', '🧑‍🤝‍🧑 朋友', '👩‍🏫 老師'])
 };
 const dyLabel = x => x.replace(/^\S+\s/, '');   // 「😊 開心」→「開心」
 S.diaryCache = {};
@@ -1741,35 +1746,42 @@ async function openDiaryDate(ds){
   if (!list){ try { list = await loadDiaryMonth(ds.slice(0, 7)); } catch(e){ return toast(String(e)); } }
   openDiary(list.find(e => e.date === ds) || { date: ds });
 }
+// 每組選項：預設的＋自己新增的（存在雲端，換手機也在）
+const DY_TITLES = { weather: '🌤️ 天氣', feelings: '💗 感受', place: '📍 地點', with: '👫 和誰在一起', did: '🎈 今天做了什麼', energy: '🔋 精神', thank: '💐 今天想謝謝誰' };
+function dyOptions(key){
+  const base = key === 'with' ? DY.people().concat(['🙋 自己']) : key === 'thank' ? DY.people() : DY[key];
+  const mine = ((S.diary && S.diary.opts) || {})[key] || [];
+  return base.concat(mine.filter(x => !base.some(b => dyLabel(b) === dyLabel(x))));
+}
 function openDiary(entry){
   entry = entry || { date: S.today };
   const isNew = !entry.id;
   const now = new Date();
   const E = Object.assign({ date: S.today, time: isNew && entry.date === S.today ? pad2(now.getHours()) + ':' + pad2(now.getMinutes()) : '', weather: '', mood: 0, feelings: '', place: '', with: '', did: '', energy: '', happy: '', proud: '', thankWho: '', thankWhy: '', text: '' }, entry);
-  const sets = { feelings: new Set(E.feelings ? E.feelings.split('、') : []), with: new Set(E.with ? E.with.split('、') : []), did: new Set(E.did ? E.did.split('、') : []) };
+  const MANY = ['feelings', 'with', 'did'];
+  const sel = {
+    weather: new Set(E.weather ? [dyLabel(E.weather)] : []), energy: new Set(E.energy ? [dyLabel(E.energy)] : []),
+    place: new Set(E.place ? [E.place] : []), thank: new Set(E.thankWho ? [E.thankWho] : []),
+    feelings: new Set(E.feelings ? E.feelings.split('、') : []), with: new Set(E.with ? E.with.split('、') : []), did: new Set(E.did ? E.did.split('、') : [])
+  };
   let photo = null, photoDel = false, dirty = false;
-  const known = { place: DY.place.map(dyLabel), thank: DY.people() };
-  const placeOther = E.place && !known.place.includes(E.place);
-  const thankOther = E.thankWho && !known.thank.includes(E.thankWho);
-  const one = (key, arr, cur) => `<div class="dy-chips" data-one="${key}">${arr.map(x => `<button data-v="${esc(dyLabel(x))}" class="${dyLabel(x) === cur ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>`;
-  const many = (key, arr) => `<div class="dy-chips" data-many="${key}">${arr.map(x => `<button data-v="${esc(dyLabel(x))}" class="${sets[key].has(dyLabel(x)) ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>`;
+  // 一組選項（以前存的值不在選項裡，也一起列出來）
+  const group = key => {
+    const opts = dyOptions(key), labels = opts.map(dyLabel);
+    [...sel[key]].forEach(v => { if (!labels.includes(v)){ opts.push(v); labels.push(v); } });
+    return opts.map(x => `<button data-v="${esc(dyLabel(x))}" class="${sel[key].has(dyLabel(x)) ? 'on' : ''}">${esc(x)}</button>`).join('') +
+      `<button class="dy-add" data-add="${key}">＋ 新增</button>`;
+  };
+  const sec = (key, extra) => `<div class="dy-sec"><h4>${DY_TITLES[key]}${MANY.includes(key) ? ' <small>（可以選很多個）</small>' : ''}</h4><div class="dy-chips" data-g="${key}">${group(key)}</div>${extra || ''}</div>`;
   const pg = openPage(isNew ? '✏️ 寫日記' : '📖 我的日記', `
     <div class="dy-sec"><div class="dy-when"><span>📅 ${E.date.replace(/-/g, '/')}（${weekday(E.date)}）</span><span>${E.time ? '🕘 ' + esc(E.time) : ''}</span></div>
       <div class="dy-lock">🔒 只有你自己看得到這篇日記</div></div>
     <div class="dy-sec"><h4>今天的心情 <small>（必選）</small></h4><div class="dy-moods">${MOODS.map(x => `<button data-mood="${x[0]}" class="${E.mood === x[0] ? 'on' : ''}"><b>${x[1]}</b>${x[2]}</button>`).join('')}</div></div>
-    <div class="dy-sec"><h4>🌤️ 天氣</h4>${one('weather', DY.weather, dyLabel(E.weather || ''))}</div>
-    <div class="dy-sec"><h4>💗 感受 <small>（可以選很多個）</small></h4>${many('feelings', DY.feelings)}</div>
-    <div class="dy-sec"><h4>📍 地點</h4>${one('place', DY.place.concat(['✏️ 其他']), placeOther ? '其他' : E.place)}
-      <input id="dyPlace" class="input sm ${placeOther ? '' : 'hidden'}" style="margin-top:8px" maxlength="20" placeholder="在哪裡？" value="${placeOther ? esc(E.place) : ''}"></div>
-    <div class="dy-sec"><h4>👫 和誰在一起</h4>${many('with', DY.people().concat(['自己']))}</div>
-    <div class="dy-sec"><h4>🎈 今天做了什麼</h4>${many('did', DY.did)}</div>
-    <div class="dy-sec"><h4>🔋 精神</h4>${one('energy', DY.energy, E.energy ? dyLabel(E.energy) : '')}</div>
+    ${sec('weather')}${sec('feelings')}${sec('place')}${sec('with')}${sec('did')}${sec('energy')}
     <div class="dy-sec"><h4>🌟 今天最開心的一件事</h4><input id="dyHappy" class="input" maxlength="300" placeholder="例如：和同學一起打球" value="${esc(E.happy)}"></div>
-    <div class="dy-sec"><h4>🏅 今天我做了很棒的事</h4><input id="dyProud" class="input" maxlength="300" placeholder="寫什麼事…例如：自己整理書包" value="${esc(E.proud)}"></div>
-    <div class="dy-sec"><h4>💐 今天想謝謝誰</h4>${one('thank', known.thank.concat(['其他']), thankOther ? '其他' : E.thankWho)}
-      <input id="dyThankOther" class="input sm ${thankOther ? '' : 'hidden'}" style="margin-top:8px" maxlength="20" placeholder="想謝謝誰？" value="${thankOther ? esc(E.thankWho) : ''}">
-      <input id="dyThankWhy" class="input" style="margin-top:8px" maxlength="300" placeholder="為什麼…例如：教我寫功課" value="${esc(E.thankWhy)}"></div>
-    <div class="dy-sec"><h4>💭 心裡的話</h4><textarea id="dyText" class="input" maxlength="3000" placeholder="想說什麼都可以寫在這裡：開心的、難過的、生氣的…&#10;寫出來，心裡會輕鬆一點 🌱">${esc(E.text)}</textarea></div>
+    <div class="dy-sec"><h4>🏅 今天我做了很棒的事</h4><input id="dyProud" class="input" maxlength="300" placeholder="例如：對 XXX 同學說鼓勵的話" value="${esc(E.proud)}"></div>
+    ${sec('thank', `<input id="dyThankWhy" class="input" style="margin-top:10px" maxlength="300" placeholder="為什麼…例如：教我寫功課" value="${esc(E.thankWhy)}">`)}
+    <div class="dy-sec"><h4>💭 心裡的話（今天的日記）</h4><textarea id="dyText" class="input" maxlength="3000" placeholder="想說什麼都可以寫在這裡：開心的、難過的、生氣的…&#10;寫出來，心裡會輕鬆一點 🌱">${esc(E.text)}</textarea></div>
     <div class="dy-sec"><h4>📷 照片 <small>（一張）</small></h4><div id="dyPhotoBox"></div>
       <input type="file" id="dyFile" accept="image/*" class="hidden">
       <div class="btnrow"><button class="btn sec small" id="dyPick">${icon('camera')} 選照片</button><button class="btn sec small hidden" id="dyDelPhoto">${icon('trash')} 拿掉照片</button></div></div>
@@ -1778,15 +1790,46 @@ function openDiary(entry){
     p.classList.add('diary-sheet');
     p.addEventListener('input', () => { dirty = true; });
     p.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => { E.mood = Number(b.dataset.mood); dirty = true; p.querySelectorAll('[data-mood]').forEach(x => x.classList.toggle('on', x === b)); });
-    p.querySelectorAll('[data-one]').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
-      const was = b.classList.contains('on'); g.querySelectorAll('button').forEach(x => x.classList.remove('on')); if (!was) b.classList.add('on'); dirty = true;
-      if (g.dataset.one === 'place') p.querySelector('#dyPlace').classList.toggle('hidden', !(b.dataset.v === '其他' && !was));
-      if (g.dataset.one === 'thank') p.querySelector('#dyThankOther').classList.toggle('hidden', !(b.dataset.v === '其他' && !was));
-    }));
-    p.querySelectorAll('[data-many]').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
-      const set = sets[g.dataset.many]; b.classList.toggle('on'); dirty = true;
-      if (b.classList.contains('on')) set.add(b.dataset.v); else set.delete(b.dataset.v);
-    }));
+    const bindGroup = g => {
+      const key = g.dataset.g, many = MANY.includes(key);
+      g.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+        const v = b.dataset.v, on = sel[key].has(v);
+        if (!many) sel[key].clear();
+        if (on) sel[key].delete(v); else sel[key].add(v);
+        dirty = true;
+        g.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', sel[key].has(x.dataset.v)));
+      });
+      g.querySelector('[data-add]').onclick = () => addOption(key, g);
+    };
+    const repaint = g => { g.innerHTML = group(g.dataset.g); bindGroup(g); };
+    p.querySelectorAll('[data-g]').forEach(bindGroup);
+    // 新增／刪除自己的選項
+    const addOption = (key, g) => {
+      const mine = (((S.diary && S.diary.opts) || {})[key] || []).slice();
+      dialog(`<h3>新增「${esc(DY_TITLES[key].replace(/^\S+\s/, ''))}」的選項</h3>
+        <input id="optNew" class="input" maxlength="14" placeholder="例如：🏊 游泳（可以加表情符號）">
+        <div id="optMine" style="margin:12px 0"></div>
+        <div class="btnrow"><button class="btn sec" data-c>取消</button><button class="btn" data-ok>新增</button></div>`, (m, closeD) => {
+        const paintMine = () => { m.querySelector('#optMine').innerHTML = mine.length ? `<div class="fhint" style="margin-bottom:6px">我新增過的（點 ✕ 可以刪掉）</div><div class="dy-chips">${mine.map((x, i) => `<button data-del="${i}">${esc(x)} ✕</button>`).join('')}</div>` : '';
+          m.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { const x = mine[Number(b.dataset.del)]; mine.splice(Number(b.dataset.del), 1); sel[key].delete(dyLabel(x)); await saveOpts(); paintMine(); }); };
+        const saveOpts = async () => {
+          const all = Object.assign({}, (S.diary && S.diary.opts) || {}); all[key] = mine;
+          try { S.diary = await call('diaryOptions', { opts: all }, '儲存中…'); repaint(g); } catch(e){ toast(String(e)); }
+        };
+        paintMine();
+        const inp = m.querySelector('#optNew'); setTimeout(() => inp.focus(), 100);
+        m.querySelector('[data-c]').onclick = closeD;
+        m.querySelector('[data-ok]').onclick = async () => {
+          const v = inp.value.replace(/[、,]/g, ' ').trim();
+          if (!v) return toast('請輸入選項名稱');
+          if (dyOptions(key).some(x => dyLabel(x) === dyLabel(v))){ toast('已經有這個選項了'); return; }
+          mine.push(v);
+          if (!MANY.includes(key)) sel[key].clear();
+          sel[key].add(dyLabel(v)); dirty = true;
+          await saveOpts(); closeD();
+        };
+      });
+    };
     const box = p.querySelector('#dyPhotoBox'), del = p.querySelector('#dyDelPhoto');
     const showPhoto = src => { box.innerHTML = src ? `<img class="dy-photo" src="${src}" alt="日記照片">` : ''; del.classList.toggle('hidden', !src); };
     if (entry.photo){ box.innerHTML = '<div class="fhint" style="text-align:center">照片載入中…</div>'; del.classList.remove('hidden');
@@ -1799,15 +1842,14 @@ function openDiary(entry){
       catch(e){ toast(String(e)); } finally { loading(false); }
     };
     del.onclick = () => { photo = null; photoDel = !!entry.photo; dirty = true; showPhoto(''); };
-    const pickOne = key => { const b = p.querySelector(`[data-one="${key}"] button.on`); return b ? b.dataset.v : ''; };
+    const full = (key, v) => v ? (dyOptions(key).find(x => dyLabel(x) === v) || v) : '';   // 天氣、精神存「表情＋文字」
     p.querySelector('#dySave').onclick = async () => {
       if (!E.mood){ toast('請先選今天的心情 😊'); p.querySelector('.dy-moods').scrollIntoView({ behavior:'smooth', block:'center' }); return; }
-      const wv = pickOne('weather'), ev = pickOne('energy');
+      const one = key => [...sel[key]][0] || '';
       const body = { id: entry.id || '', date: E.date, time: E.time, mood: E.mood,
-        weather: wv ? DY.weather.find(x => dyLabel(x) === wv) : '', energy: ev ? DY.energy.find(x => dyLabel(x) === ev) : '',
-        feelings: [...sets.feelings], with: [...sets.with], did: [...sets.did],
-        place: pickOne('place') === '其他' ? p.querySelector('#dyPlace').value.trim() : pickOne('place'),
-        thankWho: pickOne('thank') === '其他' ? p.querySelector('#dyThankOther').value.trim() : pickOne('thank'),
+        weather: full('weather', one('weather')), energy: full('energy', one('energy')),
+        feelings: [...sel.feelings], with: [...sel.with], did: [...sel.did],
+        place: one('place'), thankWho: one('thank'),
         thankWhy: p.querySelector('#dyThankWhy').value.trim(), happy: p.querySelector('#dyHappy').value.trim(),
         proud: p.querySelector('#dyProud').value.trim(), text: p.querySelector('#dyText').value, photo: photo || '', photoDel };
       try {
