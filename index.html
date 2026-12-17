@@ -396,6 +396,21 @@ nav.bottom button{font-size:13px}
 .sum.tap{cursor:pointer}
 .sum.tap .row>div{cursor:pointer}
 .sum.tap:active{transform:scale(.99)}
+.sm-list{display:flex;flex-direction:column;gap:10px;margin:4px 0 10px}
+.sm-mon{border:1.5px solid var(--line);border-radius:16px;padding:12px 14px}
+.sm-mon.sub{background:#F8FAFC}
+.sm-mon.total{background:#FFF7ED;border-color:#FED7AA}
+.sm-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.sm-h b{font-size:18px}
+.sm-h span{color:var(--sub);font-size:14px;font-weight:600}
+.sm-g{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:baseline;font-size:15px}
+.sm-g span{color:var(--sub)}
+.sm-g b{text-align:right;font-size:17px}
+.seg.b3 button{display:flex;flex-direction:column;align-items:center;gap:2px;line-height:1.2;padding-left:4px;padding-right:4px}
+.seg.b3 button i{font-style:normal;font-size:20px}
+.sm-need{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:15px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sm-need b{color:var(--exp);font-size:17px}
+.sm-paid{color:var(--inc);font-weight:700}
 </style>
 </head>
 <body>
@@ -695,7 +710,7 @@ function applyBoot(b){
   }
   Object.assign(S, { me: b.me, users: b.users, cats: b.cats, pending: b.pending || [], budgets: b.budgets || [], bank: b.bank || null, diary: b.diary || S.diary || null, today: localToday() });
   if (!S.month) S.month = S.today.slice(0, 7);
-  if (b.month){ S.cache[(b.today || S.today).slice(0, 7)] = b.month; saveCache(); }
+  if (b.month){ S.cache[(b.today || S.today).slice(0, 7)] = b.month; overlayPending(); saveCache(); }
   document.documentElement.style.setProperty('--me', b.me.color);
   paintMeAvatar();
   $('#hello').textContent = 'Hi，' + b.me.name;
@@ -709,14 +724,14 @@ async function afterLogin(boot){
   if (boot || !snap || !snap.me){
     // 第一次在這支手機登入：要等一次伺服器
     const b = boot || await call('bootstrap', {}, '載入帳本…');
-    applyBoot(b); enterApp(); go('home');
+    applyBoot(b); enterApp(); resumePendingSaves(); go('home');
     if (S.pending.length) showPending();
     prefetch();
     return;
   }
   // 已經登入過：馬上打開「記一筆」，先用手機上記住的資料顯示，帳本資料在背景更新
   loadCache(snap.me.name);
-  applyBoot(snap); enterApp();
+  applyBoot(snap); enterApp(); resumePendingSaves();
   if (S.cache[S.today.slice(0, 7)]) go('home');
   else $('#view').innerHTML = '<div class="empty"><div class="spin" style="margin:0 auto"></div></div>';
   try {
@@ -783,6 +798,7 @@ async function prefetch(){
       loadScript(LIBS.chart).catch(() => null)]);
     const before = JSON.stringify([S.cache, S.split]);
     for (let m = from; m <= cur; m = addMonths(m, 1)) S.cache[m] = list.filter(r => r.date.slice(0, 7) === m);
+    overlayPending();
     if (split) S.split = split;
     saveCache();
     if (JSON.stringify([S.cache, S.split]) !== before && ['home', 'list', 'stats'].includes(S.tab)) softRender();
@@ -802,7 +818,7 @@ async function softRender(){
 async function monthRecords(ym, force){
   if (!force && S.cache[ym]) return S.cache[ym];
   const list = await call('listRecords', { from: ym + '-01', to: ym + '-' + pad2(lastDay(ym)) });
-  S.cache[ym] = list; saveCache(); return list;
+  S.cache[ym] = list; overlayPending(); saveCache(); return S.cache[ym];
 }
 async function rangeRecords(fromYm, toYm){
   const months = []; for (let m = fromYm; m <= toYm; m = addMonths(m, 1)) months.push(m);
@@ -810,6 +826,7 @@ async function rangeRecords(fromYm, toYm){
   if (missing.length){
     const list = await call('listRecords', { from: missing[0] + '-01', to: missing[missing.length-1] + '-' + pad2(lastDay(missing[missing.length-1])) });
     missing.forEach(m => S.cache[m] = list.filter(r => r.date.slice(0, 7) === m));
+    overlayPending();
     saveCache();
   }
   return months.reduce((a, m) => a.concat(S.cache[m]), []);
@@ -869,7 +886,7 @@ function recHtml(r, showDate){
       <div class="name">${esc(r.store || r.cat)}</div>
       <div class="meta">${showDate ? esc(r.date.slice(5).replace('-', '/')) + ' ' : ''}${r.time ? esc(r.time) + '・' : (showDate ? '・' : '')}${esc(r.cat)}
         ${r.book === '公帳' ? '<span class="pill family">公帳</span>' : ''}${r.pay === '臺銀' ? '<span class="pill bank">🏦 臺銀</span>' : ''}
-        ${avatar(r.by, 'xs')}
+        ${avatar(r.by, 'xs')}${r.pending ? '<span class="pill" style="background:#EEF2FF;color:#4F46E5">⏳ 上傳中</span>' : ''}
         ${r.proxy ? '<span class="pill mine" title="' + esc(r.proxy) + ' 代記">' + esc(r.proxy[0]) + ' 代記</span>' : ''}
         ${r.prize ? '<span class="pill prize">🎉 中獎</span>' : ''}</div>
     </span>
@@ -1096,6 +1113,7 @@ function openRecord(id){
 }
 
 function openForm(rec){
+  if (rec && rec.pending) return toast('這筆還在上傳中，請等幾秒再打開');
   const isEdit = !!(rec && rec.id);
   const F = Object.assign({ type:'支出', book:'個人', pay:'', amount:'', cat:'', date:S.today, time: nowHM(), store:'', invoice:'', items:'', note:'', source:'手動' }, rec || {});
   ['amount', 'store', 'invoice', 'items', 'note', 'time'].forEach(k => F[k] = String(F[k] == null ? '' : F[k]));
@@ -1339,21 +1357,15 @@ function openForm(rec){
     if (n >= 50000 && !await ask('金額確認', `金額是 NT$ ${money(n)}，確定沒有多打一個 0 嗎？`, '沒錯，儲存')) return;
     if (F.date > S.today && !await ask('日期確認', `日期是 ${F.date}，比今天還晚，確定嗎？`, '確定')) return;
     if (F.date < addMonths(S.today.slice(0, 7), -12) + '-01' && !await ask('日期確認', `日期是 ${F.date}，已經超過一年前了，確定嗎？`, '確定')) return;
-    const btn = root.querySelector('#fSave'); btn.disabled = true;
-    try {
-      const saved = await call('saveRecord', { id: F.id || '', owner: F.owner, time: F.time, type: F.type, book: F.book, pay: F.book === '公帳' && isAdultName(F.owner) ? F.pay : '', amount: n, cat: F.cat, date: F.date,
-        store: F.store, invoice: F.invoice, items: F.items, note: F.note, source: F.source }, '儲存中…');
-      toast((isEdit ? '✅ 已修改' : `✅ 已記帳：${F.cat} NT$ ${money(n)}`) + (saved.by !== S.me.name ? `（記給 ${saved.by}）` : ''), 3000);
-      if (seller && F.store) rememberSeller(seller, { store: F.store });
-      page.close(); putRec(saved, null, rec);
-      if (saved.pay === '臺銀' || (rec && rec.pay === '臺銀')) refreshBank();
-      if (!isEdit) S.month = F.date.slice(0, 7);
-      go(S.tab === 'settings' ? 'home' : S.tab);
-    } catch(e){
-      btn.disabled = false;
-      if (String(e).indexOf('發票') >= 0) render({ invoice: e });
-      toast(String(e), 4000);
-    }
+    // 先關掉表單、把這筆放進畫面（不用等伺服器），背景再送出；失敗會通知並可以重新打開
+    const body = { id: F.id || '', owner: F.owner, time: F.time, type: F.type, book: F.book, pay: F.book === '公帳' && isAdultName(F.owner) ? F.pay : '', amount: n, cat: F.cat, date: F.date,
+      store: F.store, invoice: F.invoice, items: F.items, note: F.note, source: F.source, cid: isEdit ? '' : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
+    if (seller && F.store) rememberSeller(seller, { store: F.store });
+    toast((isEdit ? '✅ 已修改' : `✅ 已記帳：${F.cat} NT$ ${money(n)}`) + (F.owner !== S.me.name ? `（記給 ${F.owner}）` : ''), 2500);
+    page.close();
+    queueSave(body, rec);
+    if (!isEdit) S.month = F.date.slice(0, 7);
+    go(S.tab === 'settings' ? 'home' : S.tab);
   }
 
   async function del(){
@@ -1363,6 +1375,61 @@ function openForm(rec){
   }
 
   render();
+}
+
+/* ---------- 背景儲存：按儲存後馬上關表單，資料在背景送到雲端 ---------- */
+// 還沒送成功的會記在手機裡，下次打開 App 自動補送（同一筆不會重複）
+function pendingSaves(){ try { return JSON.parse(store.get('pendingSaves') || '[]'); } catch(e){ return []; } }
+function setPendingSaves(a){ store.set('pendingSaves', JSON.stringify(a)); }
+function tempRec(body){
+  const by = body.owner || S.me.name;
+  return { id: body.id || 'tmp_' + body.cid, date: body.date, type: body.type, book: body.book, by, cat: body.cat, amount: body.amount, store: body.store,
+    items: body.items, invoice: body.invoice, source: body.source, note: body.note, time: body.time, pay: body.pay || '',
+    proxy: body.id ? '' : (by === S.me.name ? '' : S.me.name), pending: true };
+}
+function queueSave(body, old){
+  const q = pendingSaves(); q.push({ body, old: old || null, me: S.me.name }); setPendingSaves(q);
+  putRec(tempRec(body), body.id || null, old);
+  sendSave(body, old);
+}
+const SENDING = {};
+async function sendSave(body, old){
+  const key = body.id || body.cid;
+  if (SENDING[key]) return; SENDING[key] = 1;
+  const tmpId = body.id || 'tmp_' + body.cid;
+  try {
+    const saved = await call('saveRecord', body);
+    setPendingSaves(pendingSaves().filter(x => (x.body.id || x.body.cid) !== key));
+    putRec(saved, tmpId, old);
+    if (saved.pay === '臺銀' || (old && old.pay === '臺銀')) refreshBank();
+    if (['home', 'list', 'stats'].includes(S.tab) && !document.querySelector('.sheet')) softRender();
+  } catch(e){
+    const msg = String(e);
+    if (/連線不穩|網路/.test(msg)){ delete SENDING[key]; setTimeout(() => sendSave(body, old), 8000); return; }   // 網路問題：稍後自動再送
+    // 資料有問題（例如發票重複）：拿掉暫存的那筆，請使用者重新打開修改
+    setPendingSaves(pendingSaves().filter(x => (x.body.id || x.body.cid) !== key));
+    putRec(old || null, tmpId, null);
+    if (['home', 'list'].includes(S.tab) && !document.querySelector('.sheet')) softRender();
+    dialog(`<h3>這筆沒有存成功</h3><p>${esc(body.cat)} NT$ ${money(body.amount)}${body.store ? '（' + esc(body.store) + '）' : ''}</p><p style="color:var(--exp)">${esc(msg)}</p>
+      <div class="btnrow"><button class="btn sec" data-c>不用了</button><button class="btn" data-ok>重新打開修改</button></div>`, (m, close) => {
+      m.dataset.locked = '1';
+      m.querySelector('[data-c]').onclick = close;
+      m.querySelector('[data-ok]').onclick = () => { close(); openForm(Object.assign({}, old || {}, tempRec(body), { id: body.id || '', by: body.owner || S.me.name, pending: false })); };
+    });
+  } finally { delete SENDING[key]; }
+}
+// 從雲端重新載入明細時，還在上傳的那幾筆要繼續顯示
+function overlayPending(){
+  if (!S.me) return;
+  pendingSaves().filter(x => x.me === S.me.name).forEach(x => {
+    const t = tempRec(x.body), m = t.date.slice(0, 7);
+    Object.keys(S.cache).forEach(k => { S.cache[k] = S.cache[k].filter(r => r.id !== t.id && !(x.body.id && r.id === x.body.id)); });
+    if (S.cache[m]){ S.cache[m].push(t); S.cache[m].sort((a, b) => recKey(b) < recKey(a) ? -1 : 1); }
+  });
+}
+// 打開 App 時：把上次沒送完的補送（只送自己這個帳號的）
+function resumePendingSaves(){
+  pendingSaves().filter(x => x.me === S.me.name).forEach(x => { putRec(tempRec(x.body), x.body.id || null, x.old); sendSave(x.body, x.old); });
 }
 
 function guessCat(text){
@@ -1648,7 +1715,7 @@ function showPending(){
   const d = dialog(`<h3>🔔 每月固定收支待填</h3><p style="font-size:15px">以下金額每月不同，請填入本月金額</p>
     ${S.pending.map(p => `<div class="card" style="box-shadow:none;border:1.5px solid var(--line)" data-pid="${esc(p.id)}">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><span style="font-size:28px">${catIcon(p.type, p.cat)}</span>
-        <div style="flex:1"><b>${esc(p.name)}</b><div style="font-size:14px;color:var(--sub)">${esc(p.month)}・${esc(p.type)}・${p.book === '公帳' ? '公帳' : '個人'}${p.owner && p.owner !== S.me.name ? '・' + esc(p.owner) + ' 的' : ''}</div></div></div>
+        <div style="flex:1"><b>${esc(p.name)}</b><div style="font-size:14px;color:var(--sub)">${esc(p.month)}・${esc(p.type)}・${p.book === '公帳' ? (p.pay === '臺銀' ? '臺銀公帳' : '公帳') : '個人'}${p.owner && p.owner !== S.me.name ? '・' + esc(p.owner) + ' 的' : ''}</div></div></div>
       <div class="amount-box ${p.type === '支出' ? 'exp' : 'inc'}" style="margin-bottom:8px"><span>NT$</span><input inputmode="numeric" pattern="[0-9]*" placeholder="輸入金額" data-amt></div>
       <input type="date" class="input" value="${esc(p.date)}" data-date style="margin-bottom:10px">
       <div class="btnrow"><button class="btn sec small" data-skip>本月沒有這筆</button><button class="btn green small" data-fill>${icon('check')} 存檔</button></div>
@@ -1664,7 +1731,7 @@ function showPending(){
         if (!(Number(amt.value) > 0)){ card.querySelector('.amount-box').classList.add('bad'); return toast('請輸入金額'); }
         try {
           const r = await call('fillPending', { id, amount: Number(amt.value), date: card.querySelector('[data-date]').value, time: nowHM() }, '存檔中…');
-          S.pending = r.pending; card.remove(); toast('✅ 已記帳'); invalidate();
+          S.pending = r.pending; card.remove(); toast('✅ 已記帳'); invalidate(); if (r.saved && r.saved.pay === '臺銀') refreshBank();
           if (!S.pending.length){ close(); go(S.tab); }
         } catch(e){ toast(String(e)); }
       };
@@ -1990,6 +2057,8 @@ function openBudgets(){
   return pg;
 }
 
+const FREQ_LABEL = { '每月': '每月', '單月': '單月（1、3、5…月）', '雙月': '雙月（2、4、6…月）' };
+const FREQ_BTN = { '每月': '每個月', '單月': '單月', '雙月': '雙月' };
 function openRecurring(){
   openPage('每月固定收支', '<div id="rBody"><div class="empty"><div class="spin" style="margin:0 auto"></div></div></div>', async (p) => {
     let list = [];
@@ -1998,17 +2067,17 @@ function openRecurring(){
         <div class="card">${list.length ? list.map(r => `<div class="item">
             <span class="em">${catIcon(r.type, r.cat)}</span>
             <div class="mid"><b>${esc(r.name)}</b>${r.enabled ? '' : ' <span class="pill prize">已暫停</span>'}
-              <small>${r.owner && r.owner !== S.me.name ? '🧒 ' + esc(r.owner) + '・' : ''}每月 ${r.day >= 29 ? r.day + ' 號（沒有這天就記在月底）' : r.day + ' 號'}・${r.book === '公帳' ? '公帳' : '個人'}・${esc(r.cat)}</small></div>
+              <small>${r.owner && r.owner !== S.me.name ? '🧒 ' + esc(r.owner) + '・' : ''}${FREQ_LABEL[r.freq || '每月']} ${r.day >= 29 ? r.day + ' 號（沒有這天就記在月底）' : r.day + ' 號'}・${r.book === '公帳' ? (r.pay === '臺銀' ? '🏦 臺銀公帳' : '🏠 家庭公帳') : '個人'}・${esc(r.cat)}</small></div>
             <div style="text-align:right"><div class="amt ${r.type === '收入' ? 'inc' : 'exp'}">${r.mode === '固定' ? money(r.amount) : '每月不同'}</div>
               <button class="link" data-edit="${r.id}">修改</button></div></div>`).join('')
           : '<div class="empty"><div class="e">🔁</div>還沒有固定收支<br>例如：房貸、保險、電話費、薪水</div>'}</div>
         <button class="btn" id="rAdd">＋ 新增固定收支</button>
-        <p class="fhint" style="margin-top:14px">💡「固定金額」會在每月指定日期自動記一筆；「每月不同」（如水電費）會在那天提醒你填金額，沒填的話每次打開都會提醒。</p>`;
+        <p class="fhint" style="margin-top:14px">💡「固定金額」會在指定日期自動記一筆；「每次不同」（如水電費）會在那天提醒你填金額，沒填的話每次打開都會提醒。兩個月一次的（例如水費），可以選「單月」或「雙月」。</p>`;
       p.querySelector('#rAdd').onclick = () => recurForm();
       p.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => recurForm(list.find(x => x.id === b.dataset.edit)));
     };
     const recurForm = (r) => {
-      const R = Object.assign({ name:'', type:'支出', book: S.me.adult ? '公帳' : '個人', cat:'', mode:'固定', amount:'', day:5, enabled:true, owner: S.me.name }, r || {});
+      const R = Object.assign({ name:'', type:'支出', book: S.me.adult ? '公帳' : '個人', pay:'', freq:'每月', cat:'', mode:'固定', amount:'', day:5, enabled:true, owner: S.me.name }, r || {});
       const todayDay = Number(S.today.slice(8));
       const fp = openPage(r ? '修改固定收支' : '新增固定收支', '<div id="rf"></div>', (q, closeF) => {
         const drawF = (errs) => {
@@ -2018,23 +2087,28 @@ function openRecurring(){
             <div class="field"><label>名稱</label><input id="rn" class="input ${errs.name ? 'bad' : ''}" maxlength="20" placeholder="例如：房貸、電費、薪水" value="${esc(R.name)}">
               ${errs.name ? `<div class="ferr">${errs.name}</div>` : ''}</div>
             <div class="field"><div class="seg exp"><button class="e ${R.type === '支出' ? 'on' : ''}" data-t="支出">💸 支出</button><button class="n ${R.type === '收入' ? 'on' : ''}" data-t="收入">💰 收入</button></div></div>
-            ${isAdultName(R.owner) ? `<div class="field"><div class="seg"><button class="${R.book === '個人' ? 'on' : ''}" data-b="個人">👤 我的個人</button><button class="${R.book === '公帳' ? 'on' : ''}" data-b="公帳">🏠 家庭公帳</button></div></div>` : ''}
+            ${isAdultName(R.owner) ? `<div class="field"><label>記在哪裡</label><div class="seg b3"><button class="${R.book === '個人' ? 'on' : ''}" data-b="個人"><i>👤</i>個人</button><button class="${R.book === '公帳' && R.pay !== '臺銀' ? 'on' : ''}" data-b="公帳"><i>🏠</i>家庭公帳</button><button class="${R.book === '公帳' && R.pay === '臺銀' ? 'on' : ''}" data-b="臺銀"><i>🏦</i>臺銀公帳</button></div>
+              ${R.book === '公帳' ? `<div class="fhint">${R.pay === '臺銀' ? '從臺銀帳戶付，會扣臺銀餘額，不算進兩人平分' : '自己付的公帳，會算進兩人平分'}</div>` : ''}</div>` : ''}
             <div class="field"><label>分類</label><div class="cats ${errs.cat ? 'bad' : ''}">${S.cats.filter(c => c.type === R.type).map(c => `<button class="cat ${R.cat === c.name ? 'on' : ''}" data-c="${esc(c.name)}"><span class="em">${c.icon}</span>${esc(c.name)}</button>`).join('')}</div>
               ${errs.cat ? `<div class="ferr">${errs.cat}</div>` : ''}</div>
-            <div class="field"><label>金額</label><div class="seg"><button class="${R.mode === '固定' ? 'on' : ''}" data-m="固定">固定金額</button><button class="${R.mode === '變動' ? 'on' : ''}" data-m="變動">每月不同</button></div>
+            <div class="field"><label>金額</label><div class="seg"><button class="${R.mode === '固定' ? 'on' : ''}" data-m="固定">固定金額</button><button class="${R.mode === '變動' ? 'on' : ''}" data-m="變動">每次不同</button></div>
               ${R.mode === '固定' ? `<div class="amount-box ${R.type === '支出' ? 'exp' : 'inc'} ${errs.amount ? 'bad' : ''}" style="margin-top:10px"><span>NT$</span><input id="ra" inputmode="numeric" pattern="[0-9]*" placeholder="0" value="${esc(R.amount || '')}"></div>
                 ${errs.amount ? `<div class="ferr">${errs.amount}</div>` : ''}` : '<div class="fhint">到了日期會提醒你填本月金額</div>'}</div>
-            <div class="field"><label>每月幾號</label><select id="rd" class="input">${Array.from({ length:31 }, (_, i) => i + 1).map(d => `<option value="${d}" ${Number(R.day) === d ? 'selected' : ''}>${d} 號${d >= 29 ? '（沒有這天就記在月底）' : ''}</option>`).join('')}</select></div>
+            <div class="field"><label>多久一次</label><div class="seg">${['每月', '單月', '雙月'].map(f => `<button class="${R.freq === f ? 'on' : ''}" data-fq="${f}">${FREQ_BTN[f]}</button>`).join('')}</div>
+              ${R.freq !== '每月' ? `<div class="fhint">${R.freq === '單月' ? '1、3、5、7、9、11 月' : '2、4、6、8、10、12 月'}的這一天才記</div>` : ''}</div>
+            <div class="field"><label>幾號</label><select id="rd" class="input">${Array.from({ length:31 }, (_, i) => i + 1).map(d => `<option value="${d}" ${Number(R.day) === d ? 'selected' : ''}>${d} 號${d >= 29 ? '（沒有這天就記在月底）' : ''}</option>`).join('')}</select></div>
             ${r ? `<label class="check"><input type="checkbox" id="ren" ${R.enabled ? 'checked' : ''}> 啟用（取消勾選＝暫停）</label>`
                 : `<label class="check" id="tmRow"><input type="checkbox" id="rtm"> 這個月也要記（日期已經過了）</label>`}
             <div class="savebar"><div class="btnrow" style="max-width:528px;margin:0 auto">${r ? `<button class="btn danger" id="rDel">${icon('trash')} 刪除</button>` : ''}<button class="btn" id="rSave">${icon('check')} 儲存</button></div></div>`;
           const read = () => { R.name = q.querySelector('#rn').value.trim(); const a = q.querySelector('#ra'); if (a) R.amount = a.value; R.day = Number(q.querySelector('#rd').value); const en = q.querySelector('#ren'); if (en) R.enabled = en.checked; };
           const tm = q.querySelector('#tmRow');
-          const showTm = () => { if (tm) tm.classList.toggle('hidden', Number(q.querySelector('#rd').value) > todayDay); };
+          const curM = Number(S.today.slice(5, 7)), dueNow = R.freq === '每月' || (R.freq === '單月' ? curM % 2 === 1 : curM % 2 === 0);
+          const showTm = () => { if (tm) tm.classList.toggle('hidden', !dueNow || Number(q.querySelector('#rd').value) > todayDay); };
           showTm(); q.querySelector('#rd').onchange = showTm;
           q.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { read(); if (R.type !== b.dataset.t){ R.type = b.dataset.t; R.cat = ''; } drawF(); });
-          q.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { read(); R.book = b.dataset.b; drawF(); });
-          q.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { read(); R.owner = b.dataset.o; if (!isAdultName(R.owner)) R.book = '個人'; drawF(); });
+          q.querySelectorAll('[data-b]').forEach(b => b.onclick = () => { read(); R.book = b.dataset.b === '個人' ? '個人' : '公帳'; R.pay = b.dataset.b === '臺銀' ? '臺銀' : ''; drawF(); });
+          q.querySelectorAll('[data-fq]').forEach(b => b.onclick = () => { read(); R.freq = b.dataset.fq; drawF(); });
+          q.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { read(); R.owner = b.dataset.o; if (!isAdultName(R.owner)){ R.book = '個人'; R.pay = ''; } drawF(); });
           q.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { read(); R.cat = b.dataset.c; drawF(); });
           q.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { read(); R.mode = b.dataset.m; drawF(); });
           const a = q.querySelector('#ra'); if (a) a.oninput = () => { a.value = a.value.replace(/[^\d]/g, '').replace(/^0+/, '').slice(0, 8); };
@@ -2203,13 +2277,21 @@ function splitHtml(d, year){
         <div style="font-size:24px;font-weight:800;margin-top:2px">${head}</div>
         ${amt ? `<div style="font-size:32px;font-weight:800;color:var(--exp)">NT$ ${money(amt)}</div>` : ''}
         <div class="fhint">累計：${esc(A)} 須補 ${money(d.owesA)}、${esc(V)} 須補 ${money(d.owesV)}（已扣掉還款，互相抵銷後就是上面的數字）</div></div>
-      ${y ? `<div style="overflow-x:auto"><table class="split">
-        <tr><th class="l">${year}</th><th>公帳<br>總額</th><th>${esc(A)}<br>須補</th><th>${esc(V)}<br>須補</th><th>已還</th></tr>
-        ${y.startA || y.startV ? `<tr><td class="l sub">前期結餘</td><td></td><td>${money(y.startA)}</td><td>${money(y.startV)}</td><td></td></tr>` : ''}
-        ${y.rows.filter(r => r.total || r.settledA || r.settledV || r.needA || r.needV).map(r => `<tr><td class="l">${r.month}月</td><td>${r.total ? money(r.total) : '–'}</td><td>${money(r.needA)}</td><td>${money(r.needV)}</td>
-          <td>${r.settledA ? esc(A[0]) + ' ' + money(r.settledA) : ''}${r.settledV ? (r.settledA ? '<br>' : '') + esc(V[0]) + ' ' + money(r.settledV) : ''}</td></tr>`).join('')}
-        <tr><td class="l b">還要補</td><td></td><td class="b">${money(y.endA)}</td><td class="b">${money(y.endV)}</td><td></td></tr>
-      </table></div>` : `<div class="empty" style="padding:12px">${year} 年還沒有公帳</div>`}
+      ${y ? `<div class="sm-list">
+        ${y.startA || y.startV ? `<div class="sm-mon sub"><div class="sm-h"><b>${year - 1} 年帶過來</b></div>
+          <div class="sm-g"><span>${esc(A)} 還要補</span><b>${money(y.startA)}</b><span>${esc(V)} 還要補</span><b>${money(y.startV)}</b></div></div>` : ''}
+        ${y.rows.filter(r => r.total || r.settledA || r.settledV).map(r => `<div class="sm-mon">
+          <div class="sm-h"><b>${r.month} 月</b><span>公帳 ${money(r.total)}・每人該付 ${money(Math.round(r.total / 2))}</span></div>
+          <div class="sm-g">
+            <span>${esc(A)} 已付</span><b>${money(r.paidByA)}</b>
+            <span>${esc(V)} 已付</span><b>${money(r.paidByV)}</b>
+          </div>
+          <div class="sm-need">${r.needA ? `${esc(A)} 須補 <b>${money(r.needA)}</b>` : r.needV ? `${esc(V)} 須補 <b>${money(r.needV)}</b>` : '這個月剛好各付一半'}
+            ${r.settledA || r.settledV ? `<span class="sm-paid">已還：${[r.settledA ? esc(A) + ' ' + money(r.settledA) : '', r.settledV ? esc(V) + ' ' + money(r.settledV) : ''].filter(Boolean).join('、')}</span>` : ''}</div>
+        </div>`).join('')}
+        <div class="sm-mon total"><div class="sm-h"><b>${year} 年底還要補</b></div>
+          <div class="sm-g"><span>${esc(A)}</span><b>${money(y.endA)}</b><span>${esc(V)}</span><b>${money(y.endV)}</b></div></div>
+      </div>` : `<div class="empty" style="padding:12px">${year} 年還沒有公帳</div>`}
       <p class="fhint">每月：每人該付＝公帳總開銷÷2，須補＝該付－自己記在公帳的金額。前一年沒補完的會自動帶過來。從🏦臺銀帳戶付的不算進平分。</p>
       <button class="btn sec small" id="bSettle" style="margin-top:6px">＋ 記一筆還款</button>
       ${d.settles.length ? `<div style="margin-top:12px">${d.settles.slice(0, 12).map(x => `<div class="item"><span class="em">💸</span>
